@@ -4,6 +4,16 @@ Aplicativo desktop para Windows desenvolvido com **Electron + TypeScript** para 
 
 ---
 
+## Capturas de Tela
+
+### Tela Principal
+![Tela Principal do Vault Pro](docs/screenshots/main-screen.png)
+
+### Tela de Desbloqueio
+![Tela de Desbloqueio do Vault Pro](docs/screenshots/unlock-screen.png)
+
+---
+
 ## Principais Funcionalidades
 
 - **Campos dinâmicos (`Label + Valor`):** Cadastre qualquer tipo de informação (ex.: `Site: ...`, `Usuário: ...`, `Senha: ...`, `PIN de Suporte: ...`) e marque individualmente quais campos devem ficar ocultos por padrão (`Secreto`).
