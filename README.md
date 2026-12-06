@@ -106,6 +106,16 @@ Ao final do comando, os executáveis serão criados na pasta `release/`:
 
 *(Pastas intermediárias como `release/win-unpacked/` e arquivos `.yml`/`.blockmap` são auxiliares de build e podem ser removidos após gerar os executáveis.)*
 
+### 4. Ou peça para uma IA fazer tudo por você
+
+Se preferir usar um assistente de IA com acesso ao terminal (como Antigravity, Cursor, Claude Code ou similar), basta copiar e enviar o prompt abaixo:
+
+```text
+Clone o repositório https://github.com/claudiomyst/vault-pro.git para uma pasta local (ex: C:\vault-pro).
+Antes de executar qualquer coisa, faça uma auditoria rápida nos arquivos em src/main/ (especialmente cryptoVault.ts, main.ts e preload.ts) para confirmar que os dados ficam apenas locais e criptografados, sem envio para rede externa.
+Em seguida, instale as dependências (npm install), execute os testes automatizados (npm test) e gere o executável para Windows (npm run dist:win), me mostrando onde ficou o arquivo .exe portátil ao final.
+```
+
 ---
 
 ## Testes Automatizados
