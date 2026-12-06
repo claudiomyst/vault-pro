@@ -69,17 +69,42 @@ vault-pro/
 
 ---
 
-## Como Executar em Desenvolvimento
+## Como Baixar o Código e Compilar sua Própria Versão
 
-Pré-requisito: **Node.js 20+** instalado.
+Por ser um programa que lida com dados sensíveis, qualquer pessoa pode auditar o código-fonte (em `src/main/cryptoVault.ts` e `src/main/main.ts`) e gerar o seu próprio `.exe` no Windows em poucos minutos, sem precisar confiar em executáveis pré-compilados.
+
+### 1. Pré-requisitos
+- **Node.js 20 ou superior** ([nodejs.org](https://nodejs.org/))
+- **Git** ([git-scm.com](https://git-scm.com/))
+
+### 2. Passo a passo no PowerShell
 
 ```powershell
-# Instalar dependências
+# 1. Clonar o repositório
+git clone https://github.com/claudiomyst/vault-pro.git
+cd vault-pro
+
+# 2. Instalar as dependências
 npm install
 
-# Compilar e abrir o aplicativo
+# 3. (Opcional) Rodar os testes de criptografia
+npm test
+
+# 4. Abrir em modo de desenvolvimento
 npm start
 ```
+
+### 3. Gerar o seu próprio `.exe` para Windows
+
+```powershell
+npm run dist:win
+```
+
+Ao final do comando, os executáveis serão criados na pasta `release/`:
+- **`Vault Pro 1.0.0.exe`**: versão portátil (basta copiar para qualquer pasta ou pendrive junto com seu arquivo `.vlt`, sem instalação).
+- **`Vault Pro Setup 1.0.0.exe`**: instalador padrão para Windows (NSIS).
+
+*(Pastas intermediárias como `release/win-unpacked/` e arquivos `.yml`/`.blockmap` são auxiliares de build e podem ser removidos após gerar os executáveis.)*
 
 ---
 
@@ -90,17 +115,3 @@ npm test
 ```
 
 Os testes em [tests/cryptoVault.test.ts](tests/cryptoVault.test.ts) validam criptografia/descriptografia, rejeição de senha mestre incorreta, detecção de arquivo adulterado/inválido e salvamento em caminhos customizados.
-
----
-
-## Gerar Executáveis para Windows (`.exe`)
-
-```powershell
-npm run dist:win
-```
-
-Os arquivos são gerados em `release/`:
-- **`Vault Pro 1.0.0.exe`**: versão portátil (ideal para pendrive, sem instalação).
-- **`Vault Pro Setup 1.0.0.exe`**: instalador Windows (NSIS).
-
-*(Pastas intermediárias como `release/win-unpacked/` e arquivos `.yml`/`.blockmap` são auxiliares de build e podem ser removidos após gerar os executáveis.)*
