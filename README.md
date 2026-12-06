@@ -1,0 +1,96 @@
+# Vault Pro
+
+Aplicativo desktop para Windows desenvolvido com **Electron + TypeScript** para armazenar senhas, códigos de recuperação, chaves de API e quaisquer dados estruturados em pares dinâmicos (**Label + Valor**), protegidos localmente por senha mestre.
+
+---
+
+## Principais Funcionalidades
+
+- **Campos dinâmicos (`Label + Valor`):** Cadastre qualquer tipo de informação (ex.: `Site: ...`, `Usuário: ...`, `Senha: ...`, `PIN de Suporte: ...`) e marque individualmente quais campos devem ficar ocultos por padrão (`Secreto`).
+- **Cópia rápida com 1 clique:** Copie qualquer campo diretamente para a área de transferência com confirmação visual (`✓ Copiado!`) e limpeza automática configurável.
+- **Criptografia local real (AES-256-GCM):** Todos os dados ficam salvos em um único arquivo `.vlt` criptografado com chave derivada da senha mestre via **PBKDF2-SHA256** (120.000 iterações). Nada é enviado para a nuvem ou gravado em texto puro.
+- **Escolha onde salvar e múltiplos cofres:** Você define em qual pasta/unidade o arquivo `.vlt` fica guardado. É possível manter vários cofres independentes (pessoal, trabalho, etc.) com senhas diferentes.
+- **Modo 100% Portátil (Pendrive):** Ao gerar o executável portátil (`npm run dist:win`), o programa salva `settings.json` na mesma pasta do executável e reencontra o arquivo `.vlt` automaticamente mesmo que a letra da unidade mude em outro computador.
+- **Organização e produtividade:**
+  - Categorias personalizáveis na barra lateral.
+  - Busca instantânea (`Ctrl + K`) por título, label, valor público ou observações.
+  - Filtros rápidos: **Todos**, **Destaques**, **Favoritos** e **Recentes**.
+  - Templates rápidos (*Login de Site*, *Chave de API*, *Código / PIN*) e gerador de senhas fortes integrado.
+- **Aparência e janela Windows:**
+  - Barra de título customizada (minimizar, maximizar/restaurar, fechar).
+  - Botão de **fixar sempre no topo** (`Always on Top` em nível `screen-saver`) para manter o cofre visível sobre outros programas.
+  - **Transparência da janela** configurável (padrão `98%`, ajustável entre `65%` e `100%`).
+  - Seletor de tema (**Escuro**, **Claro**, **Sistema**) e personalização das 4 cores principais com opção de restaurar o padrão.
+- **Bloqueio automático:** Tranca o cofre após tempo configurável de inatividade.
+
+---
+
+## Estrutura do Projeto
+
+```text
+vault-pro/
+├── docs/
+│   ├── DESIGN_SYSTEM.md           # Tokens visuais, temas e regras de interface
+│   └── testes/
+│       └── TESTE_COFRE_PRINCIPAL.md
+├── scripts/
+│   └── copy-assets.js             # Copia HTML/CSS do renderer para dist/
+├── src/
+│   ├── main/
+│   │   ├── main.ts                # Janela Electron, IPC, diálogos nativos e modo portátil
+│   │   ├── preload.ts             # Ponte segura (contextIsolation)
+│   │   ├── cryptoVault.ts         # Criptografia AES-256-GCM + PBKDF2-SHA256
+│   │   └── settingsStore.ts       # Persistência de configurações locais
+│   ├── renderer/
+│   │   ├── index.html
+│   │   ├── styles/
+│   │   │   ├── tokens.css
+│   │   │   └── app.css
+│   │   └── scripts/
+│   │       └── app.ts
+│   └── shared/
+│       └── types.ts
+├── tests/
+│   └── cryptoVault.test.ts        # Testes unitários de criptografia e arquivo .vlt
+├── package.json
+├── tsconfig.json
+└── tsconfig.renderer.json
+```
+
+---
+
+## Como Executar em Desenvolvimento
+
+Pré-requisito: **Node.js 20+** instalado.
+
+```powershell
+# Instalar dependências
+npm install
+
+# Compilar e abrir o aplicativo
+npm start
+```
+
+---
+
+## Testes Automatizados
+
+```powershell
+npm test
+```
+
+Os testes em [tests/cryptoVault.test.ts](tests/cryptoVault.test.ts) validam criptografia/descriptografia, rejeição de senha mestre incorreta, detecção de arquivo adulterado/inválido e salvamento em caminhos customizados.
+
+---
+
+## Gerar Executáveis para Windows (`.exe`)
+
+```powershell
+npm run dist:win
+```
+
+Os arquivos são gerados em `release/`:
+- **`Vault Pro 1.0.0.exe`**: versão portátil (ideal para pendrive, sem instalação).
+- **`Vault Pro Setup 1.0.0.exe`**: instalador Windows (NSIS).
+
+*(Pastas intermediárias como `release/win-unpacked/` e arquivos `.yml`/`.blockmap` são auxiliares de build e podem ser removidos após gerar os executáveis.)*

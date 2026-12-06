@@ -1,0 +1,8 @@
+node_modules/
+dist/
+release/
+*.vlt
+*.tmp
+settings.json
+.DS_Store
+Thumbs.db

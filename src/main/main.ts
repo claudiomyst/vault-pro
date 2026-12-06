@@ -1,0 +1,311 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme } from 'electron';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { AppSettings, VaultData, VaultFileInfo } from '../shared/types';
+import { createEmptyVaultData, loadVaultFile, saveVaultFile } from './cryptoVault';
+import { SettingsStore } from './settingsStore';
+
+let mainWindow: BrowserWindow | null = null;
+let settingsStore: SettingsStore;
+let currentSettings: AppSettings;
+let activeMasterPassword: string | null = null;
+let clipboardTimer: NodeJS.Timeout | null = null;
+let lastCopiedValue = '';
+
+async function fileExists(targetPath: string): Promise<boolean> {
+  try {
+    await fs.access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function getVaultInfo(): Promise<VaultFileInfo> {
+  return {
+    path: currentSettings.vaultPath,
+    exists: await fileExists(currentSettings.vaultPath)
+  };
+}
+
+function clampOpacity(value: number): number {
+  if (!Number.isFinite(value)) return 0.98;
+  return Math.min(1, Math.max(0.65, value));
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1220,
+    height: 760,
+    minWidth: 880,
+    minHeight: 600,
+    frame: false,
+    backgroundColor: '#070708',
+    opacity: clampOpacity(currentSettings.windowOpacity),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  const htmlPath = path.join(__dirname, '..', '..', 'renderer', 'index.html');
+  mainWindow.loadFile(htmlPath);
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+  });
+
+  mainWindow.on('maximize', () => {
+    mainWindow?.webContents.send('window:maximized-changed', true);
+  });
+
+  mainWindow.on('unmaximize', () => {
+    mainWindow?.webContents.send('window:maximized-changed', false);
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('window:minimize', () => {
+    mainWindow?.minimize();
+  });
+
+  ipcMain.handle('window:toggle-maximize', () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+      return false;
+    }
+    mainWindow.maximize();
+    return true;
+  });
+
+  ipcMain.handle('window:close', () => {
+    mainWindow?.close();
+  });
+
+  ipcMain.handle('window:is-maximized', () => {
+    return mainWindow?.isMaximized() ?? false;
+  });
+
+  ipcMain.handle('window:set-opacity', (_event, opacity: number) => {
+    const clamped = clampOpacity(opacity);
+    mainWindow?.setOpacity(clamped);
+  });
+
+  ipcMain.handle('window:toggle-always-on-top', () => {
+    if (!mainWindow) return false;
+    const next = !mainWindow.isAlwaysOnTop();
+    mainWindow.setAlwaysOnTop(next, next ? 'screen-saver' : 'normal');
+    return next;
+  });
+
+  ipcMain.handle('theme:get-system-dark', () => {
+    return nativeTheme.shouldUseDarkColors;
+  });
+
+  nativeTheme.on('updated', () => {
+    mainWindow?.webContents.send('theme:system-changed', nativeTheme.shouldUseDarkColors);
+  });
+
+  ipcMain.handle('settings:get', () => {
+    return currentSettings;
+  });
+
+  ipcMain.handle('settings:update', async (_event, partial: Partial<AppSettings>) => {
+    currentSettings = {
+      ...currentSettings,
+      ...partial,
+      windowOpacity:
+        partial.windowOpacity !== undefined
+          ? clampOpacity(partial.windowOpacity)
+          : currentSettings.windowOpacity,
+      customColors: partial.customColors !== undefined
+        ? partial.customColors
+        : currentSettings.customColors
+    };
+    mainWindow?.setOpacity(clampOpacity(currentSettings.windowOpacity));
+    await settingsStore.save(currentSettings);
+    return currentSettings;
+  });
+
+  ipcMain.handle('vault:get-info', async () => {
+    return getVaultInfo();
+  });
+
+  ipcMain.handle('vault:choose-existing', async () => {
+    if (!mainWindow) return null;
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecionar arquivo do cofre (.vlt)',
+      defaultPath: path.dirname(currentSettings.vaultPath),
+      filters: [{ name: 'Cofre Vault Pro', extensions: ['vlt'] }],
+      properties: ['openFile']
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+
+    currentSettings.vaultPath = result.filePaths[0];
+    await settingsStore.save(currentSettings);
+    activeMasterPassword = null;
+    return getVaultInfo();
+  });
+
+  ipcMain.handle('vault:choose-new', async () => {
+    if (!mainWindow) return null;
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Escolher onde salvar o novo cofre',
+      defaultPath: currentSettings.vaultPath,
+      filters: [{ name: 'Cofre Vault Pro', extensions: ['vlt'] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+
+    currentSettings.vaultPath = result.filePath;
+    await settingsStore.save(currentSettings);
+    return getVaultInfo();
+  });
+
+  ipcMain.handle('vault:move-file', async () => {
+    if (!mainWindow || !activeMasterPassword) {
+      throw new Error('Desbloqueie o cofre antes de mover o arquivo.');
+    }
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Mover arquivo do cofre para outro local',
+      defaultPath: currentSettings.vaultPath,
+      filters: [{ name: 'Cofre Vault Pro', extensions: ['vlt'] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+
+    const oldPath = currentSettings.vaultPath;
+    const newPath = result.filePath;
+    if (oldPath === newPath) return getVaultInfo();
+
+    const data = await loadVaultFile(oldPath, activeMasterPassword);
+    await saveVaultFile(newPath, data, activeMasterPassword);
+    if (await fileExists(oldPath)) {
+      await fs.unlink(oldPath);
+    }
+
+    currentSettings.vaultPath = newPath;
+    await settingsStore.save(currentSettings);
+    return getVaultInfo();
+  });
+
+  ipcMain.handle('vault:create', async (_event, masterPassword: string, targetPath?: string) => {
+    if (!masterPassword || masterPassword.length < 4) {
+      throw new Error('A senha mestre deve ter pelo menos 4 caracteres.');
+    }
+    const destination = targetPath?.trim() || currentSettings.vaultPath;
+    const emptyVault = createEmptyVaultData();
+    await saveVaultFile(destination, emptyVault, masterPassword);
+
+    currentSettings.vaultPath = destination;
+    await settingsStore.save(currentSettings);
+    activeMasterPassword = masterPassword;
+    return emptyVault;
+  });
+
+  ipcMain.handle('vault:unlock', async (_event, masterPassword: string) => {
+    const exists = await fileExists(currentSettings.vaultPath);
+    if (!exists) {
+      throw new Error('Arquivo do cofre não encontrado no caminho configurado.');
+    }
+    const data = await loadVaultFile(currentSettings.vaultPath, masterPassword);
+    activeMasterPassword = masterPassword;
+    return data;
+  });
+
+  ipcMain.handle('vault:save', async (_event, data: VaultData) => {
+    if (!activeMasterPassword) {
+      throw new Error('Cofre bloqueado. Desbloqueie novamente para salvar.');
+    }
+    data.updatedAt = new Date().toISOString();
+    await saveVaultFile(currentSettings.vaultPath, data, activeMasterPassword);
+  });
+
+  ipcMain.handle('vault:change-password', async (_event, currentPassword: string, newPassword: string) => {
+    if (!newPassword || newPassword.length < 4) {
+      throw new Error('A nova senha mestre deve ter pelo menos 4 caracteres.');
+    }
+    const data = await loadVaultFile(currentSettings.vaultPath, currentPassword);
+    await saveVaultFile(currentSettings.vaultPath, data, newPassword);
+    activeMasterPassword = newPassword;
+  });
+
+  ipcMain.handle('vault:lock', () => {
+    activeMasterPassword = null;
+  });
+
+  ipcMain.handle('vault:export-backup', async () => {
+    if (!mainWindow || !activeMasterPassword) {
+      throw new Error('Desbloqueie o cofre para exportar um backup.');
+    }
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Exportar cópia criptografada do cofre',
+      defaultPath: path.join(path.dirname(currentSettings.vaultPath), 'backup-cofre.vlt'),
+      filters: [{ name: 'Cofre Vault Pro', extensions: ['vlt'] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+
+    await fs.copyFile(currentSettings.vaultPath, result.filePath);
+    return result.filePath;
+  });
+
+  ipcMain.handle('clipboard:copy', (_event, text: string, clearAfterSeconds: number) => {
+    clipboard.writeText(text);
+    lastCopiedValue = text;
+
+    if (clipboardTimer) {
+      clearTimeout(clipboardTimer);
+      clipboardTimer = null;
+    }
+
+    if (clearAfterSeconds > 0) {
+      clipboardTimer = setTimeout(() => {
+        if (clipboard.readText() === lastCopiedValue) {
+          clipboard.clear();
+        }
+        clipboardTimer = null;
+      }, clearAfterSeconds * 1000);
+    }
+  });
+}
+
+app.whenReady().then(async () => {
+  const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+  const configDir = portableDir || app.getPath('userData');
+  const defaultVaultDir = portableDir || path.join(app.getPath('documents'), 'VaultPro');
+
+  settingsStore = new SettingsStore(configDir, defaultVaultDir);
+  currentSettings = await settingsStore.load();
+
+  // Em modo portátil (ex: pendrive), se a letra do drive mudou em outro PC,
+  // tenta localizar o mesmo arquivo .vlt na pasta atual do executável portátil.
+  if (portableDir && !(await fileExists(currentSettings.vaultPath))) {
+    const candidate = path.join(portableDir, path.basename(currentSettings.vaultPath));
+    if (await fileExists(candidate)) {
+      currentSettings.vaultPath = candidate;
+      await settingsStore.save(currentSettings);
+    }
+  }
+
+  registerIpcHandlers();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  activeMasterPassword = null;
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
