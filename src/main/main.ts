@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme } from 'ele
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AppSettings, VaultData, VaultFileInfo } from '../shared/types';
-import { createEmptyVaultData, loadVaultFile, saveVaultFile } from './cryptoVault';
+import { createEmptyVaultData, loadVaultFile, mapVaultFsError, saveVaultFile } from './cryptoVault';
 import { SettingsStore } from './settingsStore';
 
 let mainWindow: BrowserWindow | null = null;
@@ -251,8 +251,13 @@ function registerIpcHandlers(): void {
     });
     if (result.canceled || !result.filePath) return null;
 
-    await fs.copyFile(currentSettings.vaultPath, result.filePath);
-    return result.filePath;
+    try {
+      await fs.copyFile(currentSettings.vaultPath, result.filePath);
+      return result.filePath;
+    } catch (err) {
+      console.error('[Vault Pro] Erro ao exportar backup do cofre:', err);
+      throw mapVaultFsError(err, result.filePath, 'save');
+    }
   });
 
   ipcMain.handle('clipboard:copy', (_event, text: string, clearAfterSeconds: number) => {
@@ -277,19 +282,28 @@ function registerIpcHandlers(): void {
 
 app.whenReady().then(async () => {
   const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
-  const configDir = portableDir || app.getPath('userData');
-  const defaultVaultDir = portableDir || path.join(app.getPath('documents'), 'VaultPro');
+  const portableDataDir = portableDir ? path.join(portableDir, 'vault-pro') : null;
+  const configDir = portableDataDir || app.getPath('userData');
+  const defaultVaultDir = portableDataDir || path.join(app.getPath('documents'), 'VaultPro');
 
   settingsStore = new SettingsStore(configDir, defaultVaultDir);
   currentSettings = await settingsStore.load();
 
   // Em modo portátil (ex: pendrive), se a letra do drive mudou em outro PC,
-  // tenta localizar o mesmo arquivo .vlt na pasta atual do executável portátil.
+  // tenta localizar o mesmo arquivo .vlt na subpasta vault-pro ou junto ao executável.
   if (portableDir && !(await fileExists(currentSettings.vaultPath))) {
-    const candidate = path.join(portableDir, path.basename(currentSettings.vaultPath));
-    if (await fileExists(candidate)) {
-      currentSettings.vaultPath = candidate;
-      await settingsStore.save(currentSettings);
+    const vaultFileName = path.basename(currentSettings.vaultPath);
+    const candidates = [
+      ...(portableDataDir ? [path.join(portableDataDir, vaultFileName)] : []),
+      path.join(portableDir, vaultFileName)
+    ];
+
+    for (const candidate of candidates) {
+      if (await fileExists(candidate)) {
+        currentSettings.vaultPath = candidate;
+        await settingsStore.save(currentSettings);
+        break;
+      }
     }
   }
 

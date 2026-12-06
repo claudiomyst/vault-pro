@@ -105,21 +105,98 @@ export async function decryptVaultData(fileBuffer: Buffer, masterPassword: strin
 }
 
 /**
+ * Translate low-level filesystem errors into clear user-facing messages in pt-BR.
+ */
+export function mapVaultFsError(
+  err: unknown,
+  filePath: string,
+  operation: 'save' | 'load' = 'save'
+): Error {
+  const fsErr = err as NodeJS.ErrnoException | null | undefined;
+  const code = fsErr?.code;
+  const dir = path.dirname(filePath);
+  const resolvedDir = path.resolve(dir);
+  const isRootDir = resolvedDir === path.parse(resolvedDir).root;
+
+  switch (code) {
+    case 'EPERM':
+    case 'EACCES':
+      if (operation === 'save' && isRootDir) {
+        const examplePath = path.join(resolvedDir, 'VaultPro', path.basename(filePath) || 'meu-cofre.vlt');
+        return new Error(
+          `Não foi possível salvar diretamente na raiz da unidade (${resolvedDir}). Escolha uma subpasta, como ${examplePath}, ou verifique se o dispositivo está protegido contra gravação.`
+        );
+      }
+      return new Error(
+        operation === 'save'
+          ? 'Sem permissão para gravar neste local. Escolha outra pasta ou verifique se o dispositivo não está protegido contra gravação.'
+          : 'Sem permissão para acessar o arquivo do cofre neste local. Verifique as permissões da pasta ou do dispositivo.'
+      );
+    case 'EROFS':
+      return new Error(
+        'O dispositivo ou pasta selecionada está em modo somente leitura. Escolha outro local para salvar o cofre.'
+      );
+    case 'ENOENT':
+      return new Error(
+        operation === 'save'
+          ? 'O local ou unidade de destino não foi encontrado. Verifique se o pendrive ou pasta está conectado e acessível.'
+          : 'Arquivo do cofre não encontrado neste local. Verifique se o pendrive está conectado ou selecione outro arquivo.'
+      );
+    case 'ENOSPC':
+      return new Error('Espaço insuficiente no dispositivo selecionado para salvar o cofre.');
+    case 'EBUSY':
+      return new Error(
+        'O arquivo ou pasta está em uso por outro programa. Feche outros aplicativos e tente novamente.'
+      );
+    case 'ENOTDIR':
+    case 'EISDIR':
+      return new Error('O caminho informado é inválido para um arquivo de cofre (.vlt).');
+    default:
+      if (err instanceof Error && !code) {
+        return err;
+      }
+      return new Error(
+        operation === 'save'
+          ? 'Não foi possível salvar o arquivo do cofre neste local. Tente escolher uma subpasta ou outro dispositivo.'
+          : 'Não foi possível abrir o arquivo do cofre neste local. Verifique se a unidade está conectada e acessível.'
+      );
+  }
+}
+
+/**
  * Save encrypted vault atomically to the user-configured path.
  */
 export async function saveVaultFile(filePath: string, data: VaultData, masterPassword: string): Promise<void> {
   const dir = path.dirname(filePath);
-  await fs.mkdir(dir, { recursive: true });
+  const resolvedDir = path.resolve(dir);
+  const isRootDir = resolvedDir === path.parse(resolvedDir).root;
   const payload = await encryptVaultData(data, masterPassword);
   const tempPath = `${filePath}.tmp`;
-  await fs.writeFile(tempPath, payload);
-  await fs.rename(tempPath, filePath);
+
+  try {
+    // Avoid calling mkdir on drive roots (e.g. F:\), which throws EPERM on Windows.
+    if (!isRootDir) {
+      await fs.mkdir(dir, { recursive: true });
+    }
+    await fs.writeFile(tempPath, payload);
+    await fs.rename(tempPath, filePath);
+  } catch (err) {
+    await fs.unlink(tempPath).catch(() => undefined);
+    console.error('[Vault Pro] Erro ao salvar arquivo do cofre:', err);
+    throw mapVaultFsError(err, filePath, 'save');
+  }
 }
 
 /**
  * Read and decrypt an existing vault file from disk.
  */
 export async function loadVaultFile(filePath: string, masterPassword: string): Promise<VaultData> {
-  const buffer = await fs.readFile(filePath);
+  let buffer: Buffer;
+  try {
+    buffer = await fs.readFile(filePath);
+  } catch (err) {
+    console.error('[Vault Pro] Erro ao ler arquivo do cofre:', err);
+    throw mapVaultFsError(err, filePath, 'load');
+  }
   return decryptVaultData(buffer, masterPassword);
 }

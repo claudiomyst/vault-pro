@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AppSettings } from '../shared/types';
+import { mapVaultFsError } from './cryptoVault';
 
 export function getDefaultSettings(defaultVaultDir: string): AppSettings {
   return {
@@ -41,8 +42,19 @@ export class SettingsStore {
   }
 
   async save(settings: AppSettings): Promise<AppSettings> {
-    await fs.mkdir(path.dirname(this.filePath), { recursive: true });
-    await fs.writeFile(this.filePath, JSON.stringify(settings, null, 2), 'utf8');
-    return settings;
+    const dir = path.dirname(this.filePath);
+    const resolvedDir = path.resolve(dir);
+    const isRootDir = resolvedDir === path.parse(resolvedDir).root;
+
+    try {
+      if (!isRootDir) {
+        await fs.mkdir(dir, { recursive: true });
+      }
+      await fs.writeFile(this.filePath, JSON.stringify(settings, null, 2), 'utf8');
+      return settings;
+    } catch (err) {
+      console.error('[Vault Pro] Erro ao salvar configurações:', err);
+      throw mapVaultFsError(err, this.filePath, 'save');
+    }
   }
 }

@@ -8,6 +8,7 @@ import {
   decryptVaultData,
   encryptVaultData,
   loadVaultFile,
+  mapVaultFsError,
   saveVaultFile
 } from '../src/main/cryptoVault';
 
@@ -77,4 +78,29 @@ test('saveVaultFile e loadVaultFile funcionam em caminho customizado', async () 
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
   }
+});
+
+test('mapVaultFsError traduz EPERM/EACCES na raiz para mensagem amigável sugerindo subpasta', () => {
+  const rootFile = path.join(path.parse(process.cwd()).root, 'meu-cofre.vlt');
+  const err = Object.assign(new Error("EPERM: operation not permitted, mkdir 'F:\\'"), {
+    code: 'EPERM'
+  });
+
+  const mapped = mapVaultFsError(err, rootFile, 'save');
+  assert.match(mapped.message, /raiz da unidade/i);
+  assert.match(mapped.message, /subpasta/i);
+  assert.doesNotMatch(mapped.message, /EPERM|mkdir/);
+});
+
+test('mapVaultFsError traduz erros de leitura, espaço e dispositivo somente leitura', () => {
+  const target = path.join(os.tmpdir(), 'cofre', 'meu-cofre.vlt');
+
+  const roErr = Object.assign(new Error('EROFS'), { code: 'EROFS' });
+  assert.match(mapVaultFsError(roErr, target, 'save').message, /somente leitura/i);
+
+  const noSpaceErr = Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+  assert.match(mapVaultFsError(noSpaceErr, target, 'save').message, /Espaço insuficiente/i);
+
+  const missingLoadErr = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+  assert.match(mapVaultFsError(missingLoadErr, target, 'load').message, /não encontrado/i);
 });

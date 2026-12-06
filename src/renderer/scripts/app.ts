@@ -914,17 +914,25 @@ interface Window {
     });
 
     el('btn-settings-move-vault').addEventListener('click', async () => {
-      const moved = await api.vault.moveVaultFile();
-      if (moved) {
-        settings = await api.settings.get();
-        await refreshVaultFileInfo();
+      try {
+        const moved = await api.vault.moveVaultFile();
+        if (moved) {
+          settings = await api.settings.get();
+          await refreshVaultFileInfo();
+        }
+      } catch (err) {
+        window.alert(extractUserErrorMessage(err, 'Não foi possível mover o arquivo do cofre.'));
       }
     });
 
     el('btn-settings-export-backup').addEventListener('click', async () => {
-      const exported = await api.vault.exportBackup();
-      if (exported) {
-        window.alert(`Backup criptografado salvo em:\n${exported}`);
+      try {
+        const exported = await api.vault.exportBackup();
+        if (exported) {
+          window.alert(`Backup criptografado salvo em:\n${exported}`);
+        }
+      } catch (err) {
+        window.alert(extractUserErrorMessage(err, 'Não foi possível exportar o backup do cofre.'));
       }
     });
 
