@@ -97,3 +97,16 @@ Em seguida, instale as dependências (npm install), execute os testes automatiza
 
 - **Arquitetura e estrutura de pastas:** consulte [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Testes automatizados (`npm test`):** os testes em [tests/cryptoVault.test.ts](tests/cryptoVault.test.ts) e [tests/chromeCsvImporter.test.ts](tests/chromeCsvImporter.test.ts) validam criptografia/descriptografia, rejeição de senha mestre incorreta, detecção de arquivo adulterado e importação CSV do Chrome.
+
+---
+
+## Pague um Café ao Criador
+
+> [!TIP]
+> Depois de muitos e muitos pedidos — para ser mais exato, dois pedidos — aqui está meu Pix, caso alguém queira agradecer com um café:
+
+```text
+d32ff8c2-7021-436b-b71a-f1655fb58c8f
+```
+
+*(Chave Pix aleatória — qualquer valor é totalmente opcional. Obrigado por usar o Vault Pro!)*
