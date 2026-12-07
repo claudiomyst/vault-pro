@@ -8,13 +8,29 @@ import {
   VaultFileInfo
 } from '../shared/types';
 import { parseChromePasswordsCsv } from './chromeCsvImporter';
-import { createEmptyVaultData, loadVaultFile, mapVaultFsError, saveVaultFile } from './cryptoVault';
+import {
+  createEmptyVaultData,
+  DerivedVaultKey,
+  deriveVaultKey,
+  loadVaultFile,
+  loadVaultFileWithKey,
+  mapVaultFsError,
+  saveVaultFileWithKey
+} from './cryptoVault';
 import { SettingsStore } from './settingsStore';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsStore: SettingsStore;
 let currentSettings: AppSettings;
-let activeMasterPassword: string | null = null;
+let activeDerivedKey: DerivedVaultKey | null = null;
+
+function clearActiveSession(): void {
+  if (activeDerivedKey) {
+    activeDerivedKey.key.fill(0);
+    activeDerivedKey.salt.fill(0);
+    activeDerivedKey = null;
+  }
+}
 let clipboardTimer: NodeJS.Timeout | null = null;
 let lastCopiedValue = '';
 
@@ -69,7 +85,7 @@ function createWindow(): void {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
@@ -175,7 +191,7 @@ function registerIpcHandlers(): void {
 
     currentSettings.vaultPath = result.filePaths[0];
     await settingsStore.save(currentSettings);
-    activeMasterPassword = null;
+    clearActiveSession();
     return getVaultInfo();
   });
 
@@ -197,7 +213,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('vault:move-file', async () => {
-    if (!mainWindow || !activeMasterPassword) {
+    if (!mainWindow || !activeDerivedKey) {
       throw new Error('Desbloqueie o cofre antes de mover o arquivo.');
     }
     const result = await dialog.showSaveDialog(mainWindow, {
@@ -211,10 +227,18 @@ function registerIpcHandlers(): void {
     const newPath = result.filePath;
     if (oldPath === newPath) return getVaultInfo();
 
-    const data = await loadVaultFile(oldPath, activeMasterPassword);
-    await saveVaultFile(newPath, data, activeMasterPassword);
-    if (await fileExists(oldPath)) {
-      await fs.unlink(oldPath);
+    try {
+      const targetDir = path.dirname(newPath);
+      const resolvedDir = path.resolve(targetDir);
+      if (resolvedDir !== path.parse(resolvedDir).root) {
+        await fs.mkdir(targetDir, { recursive: true });
+      }
+      await fs.copyFile(oldPath, newPath);
+      if (await fileExists(oldPath)) {
+        await fs.unlink(oldPath);
+      }
+    } catch (err) {
+      throw mapVaultFsError(err, newPath, 'save');
     }
 
     currentSettings.vaultPath = newPath;
@@ -228,11 +252,13 @@ function registerIpcHandlers(): void {
     }
     const destination = targetPath?.trim() || currentSettings.vaultPath;
     const emptyVault = createEmptyVaultData();
-    await saveVaultFile(destination, emptyVault, masterPassword);
+    const derived = await deriveVaultKey(masterPassword);
+    await saveVaultFileWithKey(destination, emptyVault, derived);
 
     currentSettings.vaultPath = destination;
     await settingsStore.save(currentSettings);
-    activeMasterPassword = masterPassword;
+    clearActiveSession();
+    activeDerivedKey = derived;
     return emptyVault;
   });
 
@@ -241,17 +267,18 @@ function registerIpcHandlers(): void {
     if (!exists) {
       throw new Error('Arquivo do cofre não encontrado no caminho configurado.');
     }
-    const data = await loadVaultFile(currentSettings.vaultPath, masterPassword);
-    activeMasterPassword = masterPassword;
+    const { data, derived } = await loadVaultFileWithKey(currentSettings.vaultPath, masterPassword);
+    clearActiveSession();
+    activeDerivedKey = derived;
     return data;
   });
 
   ipcMain.handle('vault:save', async (_event, data: VaultData) => {
-    if (!activeMasterPassword) {
+    if (!activeDerivedKey) {
       throw new Error('Cofre bloqueado. Desbloqueie novamente para salvar.');
     }
     data.updatedAt = new Date().toISOString();
-    await saveVaultFile(currentSettings.vaultPath, data, activeMasterPassword);
+    await saveVaultFileWithKey(currentSettings.vaultPath, data, activeDerivedKey);
   });
 
   ipcMain.handle('vault:change-password', async (_event, currentPassword: string, newPassword: string) => {
@@ -259,16 +286,18 @@ function registerIpcHandlers(): void {
       throw new Error('A nova senha mestre deve ter pelo menos 4 caracteres.');
     }
     const data = await loadVaultFile(currentSettings.vaultPath, currentPassword);
-    await saveVaultFile(currentSettings.vaultPath, data, newPassword);
-    activeMasterPassword = newPassword;
+    const derived = await deriveVaultKey(newPassword);
+    await saveVaultFileWithKey(currentSettings.vaultPath, data, derived);
+    clearActiveSession();
+    activeDerivedKey = derived;
   });
 
   ipcMain.handle('vault:lock', () => {
-    activeMasterPassword = null;
+    clearActiveSession();
   });
 
   ipcMain.handle('vault:export-backup', async () => {
-    if (!mainWindow || !activeMasterPassword) {
+    if (!mainWindow || !activeDerivedKey) {
       throw new Error('Desbloqueie o cofre para exportar um backup.');
     }
     const result = await dialog.showSaveDialog(mainWindow, {
@@ -288,7 +317,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('vault:import-chrome-csv', async (): Promise<ChromeImportResult | null> => {
-    if (!mainWindow || !activeMasterPassword) {
+    if (!mainWindow || !activeDerivedKey) {
       throw new Error('Desbloqueie o cofre antes de importar senhas.');
     }
 
@@ -376,7 +405,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  activeMasterPassword = null;
+  clearActiveSession();
   if (process.platform !== 'darwin') {
     app.quit();
   }

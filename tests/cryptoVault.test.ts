@@ -6,7 +6,10 @@ import test from 'node:test';
 import {
   createEmptyVaultData,
   decryptVaultData,
+  decryptVaultDataWithKey,
+  deriveVaultKey,
   encryptVaultData,
+  encryptVaultDataWithKey,
   loadVaultFile,
   mapVaultFsError,
   saveVaultFile
@@ -103,4 +106,18 @@ test('mapVaultFsError traduz erros de leitura, espaço e dispositivo somente lei
 
   const missingLoadErr = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
   assert.match(mapVaultFsError(missingLoadErr, target, 'load').message, /não encontrado/i);
+});
+
+test('deriveVaultKey e encryptVaultDataWithKey geram IV único e permitem reabertura com senha mestre', async () => {
+  const vault = createEmptyVaultData();
+  const derived = await deriveVaultKey('senha-owasp-600k');
+
+  const firstBuf = encryptVaultDataWithKey(vault, derived);
+  const secondBuf = encryptVaultDataWithKey(vault, derived);
+
+  assert.notEqual(Buffer.compare(firstBuf, secondBuf), 0);
+
+  const reopened = await decryptVaultDataWithKey(secondBuf, 'senha-owasp-600k');
+  assert.equal(reopened.data.categories.length, 4);
+  assert.equal(Buffer.compare(reopened.derived.key, derived.key), 0);
 });

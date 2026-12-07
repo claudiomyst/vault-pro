@@ -42,6 +42,6 @@ vault-pro/
 
 ## Modelo de Segurança
 
-- **Isolamento de contexto:** A interface roda com `contextIsolation: true` e `nodeIntegration: false`, comunicando-se com o processo principal apenas via canais IPC declarados em `src/main/preload.ts`.
-- **Criptografia local:** Os dados são serializados e criptografados em `src/main/cryptoVault.ts` usando **AES-256-GCM** com chave derivada via **PBKDF2-SHA256** (`120.000` iterações) e sal/IV aleatórios por gravação.
+- **Isolamento de contexto:** A interface roda com `contextIsolation: true`, `nodeIntegration: false` e `sandbox: true`, comunicando-se com o processo principal apenas via canais IPC declarados em `src/main/preload.ts`.
+- **Criptografia local:** Os dados são serializados e criptografados em `src/main/cryptoVault.ts` usando **AES-256-GCM** com chave derivada via **PBKDF2-SHA256** (`600.000` iterações, padrão OWASP) e IV aleatório a cada gravação. A chave derivada é zerada da memória ao bloquear ou encerrar o app.
 - **Sem rede ou telemetria:** O aplicativo não realiza conexões externas.

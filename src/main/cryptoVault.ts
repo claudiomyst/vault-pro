@@ -8,7 +8,12 @@ const SALT_LENGTH = 16;
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 const KEY_LENGTH = 32;
-const PBKDF2_ITERATIONS = 120_000;
+const PBKDF2_ITERATIONS = 600_000;
+
+export interface DerivedVaultKey {
+  salt: Buffer;
+  key: Buffer;
+}
 
 /**
  * Derive a 256-bit encryption key from the master password and salt.
@@ -23,6 +28,21 @@ function deriveKey(masterPassword: string, salt: Buffer): Promise<Buffer> {
       resolve(key);
     });
   });
+}
+
+/**
+ * Derive a reusable vault key + salt pair for the current unlocked session.
+ */
+export async function deriveVaultKey(
+  masterPassword: string,
+  existingSalt?: Buffer
+): Promise<DerivedVaultKey> {
+  if (!masterPassword) {
+    throw new Error('A senha mestre não pode estar vazia.');
+  }
+  const salt = existingSalt ? Buffer.from(existingSalt) : crypto.randomBytes(SALT_LENGTH);
+  const key = await deriveKey(masterPassword, salt);
+  return { salt, key };
 }
 
 /**
@@ -43,29 +63,33 @@ export function createEmptyVaultData(): VaultData {
 }
 
 /**
- * Encrypt VaultData using AES-256-GCM and return the binary buffer.
+ * Encrypt VaultData using an already-derived key and a fresh random IV.
  */
-export async function encryptVaultData(data: VaultData, masterPassword: string): Promise<Buffer> {
-  if (!masterPassword) {
-    throw new Error('A senha mestre não pode estar vazia.');
-  }
-
-  const salt = crypto.randomBytes(SALT_LENGTH);
+export function encryptVaultDataWithKey(data: VaultData, derived: DerivedVaultKey): Buffer {
   const iv = crypto.randomBytes(IV_LENGTH);
-  const key = await deriveKey(masterPassword, salt);
-
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', derived.key, iv);
   const plaintext = Buffer.from(JSON.stringify(data), 'utf8');
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const authTag = cipher.getAuthTag();
 
-  return Buffer.concat([FILE_MAGIC, salt, iv, authTag, encrypted]);
+  return Buffer.concat([FILE_MAGIC, derived.salt, iv, authTag, encrypted]);
 }
 
 /**
- * Decrypt a binary buffer into VaultData, validating magic header and authTag.
+ * Encrypt VaultData using AES-256-GCM and return the binary buffer.
  */
-export async function decryptVaultData(fileBuffer: Buffer, masterPassword: string): Promise<VaultData> {
+export async function encryptVaultData(data: VaultData, masterPassword: string): Promise<Buffer> {
+  const derived = await deriveVaultKey(masterPassword);
+  return encryptVaultDataWithKey(data, derived);
+}
+
+/**
+ * Decrypt a binary buffer into VaultData and return the derived session key.
+ */
+export async function decryptVaultDataWithKey(
+  fileBuffer: Buffer,
+  masterPassword: string
+): Promise<{ data: VaultData; derived: DerivedVaultKey }> {
   const minLength = FILE_MAGIC.length + SALT_LENGTH + IV_LENGTH + AUTH_TAG_LENGTH + 1;
   if (fileBuffer.length < minLength) {
     throw new Error('Arquivo de cofre inválido ou corrompido.');
@@ -77,7 +101,7 @@ export async function decryptVaultData(fileBuffer: Buffer, masterPassword: strin
   }
 
   let offset = FILE_MAGIC.length;
-  const salt = fileBuffer.subarray(offset, offset + SALT_LENGTH);
+  const salt = Buffer.from(fileBuffer.subarray(offset, offset + SALT_LENGTH));
   offset += SALT_LENGTH;
 
   const iv = fileBuffer.subarray(offset, offset + IV_LENGTH);
@@ -98,10 +122,18 @@ export async function decryptVaultData(fileBuffer: Buffer, masterPassword: strin
     if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.items)) {
       throw new Error('Estrutura interna do cofre inválida.');
     }
-    return parsed;
+    return { data: parsed, derived: { salt, key } };
   } catch {
     throw new Error('Senha mestre incorreta ou arquivo de cofre adulterado.');
   }
+}
+
+/**
+ * Decrypt a binary buffer into VaultData, validating magic header and authTag.
+ */
+export async function decryptVaultData(fileBuffer: Buffer, masterPassword: string): Promise<VaultData> {
+  const { data } = await decryptVaultDataWithKey(fileBuffer, masterPassword);
+  return data;
 }
 
 /**
@@ -163,14 +195,10 @@ export function mapVaultFsError(
   }
 }
 
-/**
- * Save encrypted vault atomically to the user-configured path.
- */
-export async function saveVaultFile(filePath: string, data: VaultData, masterPassword: string): Promise<void> {
+async function writeEncryptedPayload(filePath: string, payload: Buffer): Promise<void> {
   const dir = path.dirname(filePath);
   const resolvedDir = path.resolve(dir);
   const isRootDir = resolvedDir === path.parse(resolvedDir).root;
-  const payload = await encryptVaultData(data, masterPassword);
   const tempPath = `${filePath}.tmp`;
 
   try {
@@ -188,9 +216,32 @@ export async function saveVaultFile(filePath: string, data: VaultData, masterPas
 }
 
 /**
- * Read and decrypt an existing vault file from disk.
+ * Save encrypted vault atomically using an already-derived session key.
  */
-export async function loadVaultFile(filePath: string, masterPassword: string): Promise<VaultData> {
+export async function saveVaultFileWithKey(
+  filePath: string,
+  data: VaultData,
+  derived: DerivedVaultKey
+): Promise<void> {
+  const payload = encryptVaultDataWithKey(data, derived);
+  await writeEncryptedPayload(filePath, payload);
+}
+
+/**
+ * Save encrypted vault atomically to the user-configured path.
+ */
+export async function saveVaultFile(filePath: string, data: VaultData, masterPassword: string): Promise<void> {
+  const payload = await encryptVaultData(data, masterPassword);
+  await writeEncryptedPayload(filePath, payload);
+}
+
+/**
+ * Read and decrypt an existing vault file from disk, returning data and derived key.
+ */
+export async function loadVaultFileWithKey(
+  filePath: string,
+  masterPassword: string
+): Promise<{ data: VaultData; derived: DerivedVaultKey }> {
   let buffer: Buffer;
   try {
     buffer = await fs.readFile(filePath);
@@ -198,5 +249,13 @@ export async function loadVaultFile(filePath: string, masterPassword: string): P
     console.error('[Vault Pro] Erro ao ler arquivo do cofre:', err);
     throw mapVaultFsError(err, filePath, 'load');
   }
-  return decryptVaultData(buffer, masterPassword);
+  return decryptVaultDataWithKey(buffer, masterPassword);
+}
+
+/**
+ * Read and decrypt an existing vault file from disk.
+ */
+export async function loadVaultFile(filePath: string, masterPassword: string): Promise<VaultData> {
+  const { data } = await loadVaultFileWithKey(filePath, masterPassword);
+  return data;
 }
