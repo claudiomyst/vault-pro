@@ -108,14 +108,20 @@ test('mapVaultFsError traduz erros de leitura, espaço e dispositivo somente lei
   assert.match(mapVaultFsError(missingLoadErr, target, 'load').message, /não encontrado/i);
 });
 
-test('deriveVaultKey e encryptVaultDataWithKey geram IV único e permitem reabertura com senha mestre', async () => {
+test('deriveVaultKey e encryptVaultDataWithKey geram IV único de 12 bytes e permitem reabertura com senha mestre', async () => {
   const vault = createEmptyVaultData();
   const derived = await deriveVaultKey('senha-owasp-600k');
 
   const firstBuf = encryptVaultDataWithKey(vault, derived);
   const secondBuf = encryptVaultDataWithKey(vault, derived);
 
-  assert.notEqual(Buffer.compare(firstBuf, secondBuf), 0);
+  // Header layout: VLT1 (4 bytes) + salt (16 bytes) + IV (12 bytes)
+  const iv1 = firstBuf.subarray(20, 32);
+  const iv2 = secondBuf.subarray(20, 32);
+
+  assert.equal(iv1.length, 12);
+  assert.equal(iv2.length, 12);
+  assert.notEqual(Buffer.compare(iv1, iv2), 0);
 
   const reopened = await decryptVaultDataWithKey(secondBuf, 'senha-owasp-600k');
   assert.equal(reopened.data.categories.length, 4);

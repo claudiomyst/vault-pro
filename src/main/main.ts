@@ -1,6 +1,15 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  IpcMainInvokeEvent,
+  nativeTheme
+} from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   AppSettings,
   ChromeImportResult,
@@ -20,6 +29,7 @@ import {
 import { SettingsStore } from './settingsStore';
 
 let mainWindow: BrowserWindow | null = null;
+let expectedRendererUrl = '';
 let settingsStore: SettingsStore;
 let currentSettings: AppSettings;
 let activeDerivedKey: DerivedVaultKey | null = null;
@@ -90,6 +100,15 @@ function createWindow(): void {
   });
 
   const htmlPath = path.join(__dirname, '..', '..', 'renderer', 'index.html');
+  expectedRendererUrl = pathToFileURL(path.resolve(htmlPath)).href;
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (targetUrl !== expectedRendererUrl) {
+      event.preventDefault();
+    }
+  });
+
   mainWindow.loadFile(htmlPath);
 
   mainWindow.once('ready-to-show', () => {
@@ -109,12 +128,36 @@ function createWindow(): void {
   });
 }
 
+function assertTrustedIpcSender(event: IpcMainInvokeEvent): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    throw new Error('Janela principal indisponível.');
+  }
+  const senderFrameUrl = event.senderFrame?.url ?? '';
+  if (
+    event.sender !== mainWindow.webContents ||
+    !expectedRendererUrl ||
+    senderFrameUrl !== expectedRendererUrl
+  ) {
+    throw new Error('Origem da chamada IPC não autorizada.');
+  }
+}
+
+function handleTrusted<TArgs extends unknown[], TResult>(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, ...args: TArgs) => TResult | Promise<TResult>
+): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    assertTrustedIpcSender(event);
+    return handler(event, ...(args as TArgs));
+  });
+}
+
 function registerIpcHandlers(): void {
-  ipcMain.handle('window:minimize', () => {
+  handleTrusted('window:minimize', () => {
     mainWindow?.minimize();
   });
 
-  ipcMain.handle('window:toggle-maximize', () => {
+  handleTrusted('window:toggle-maximize', () => {
     if (!mainWindow) return false;
     if (mainWindow.isMaximized()) {
       mainWindow.unmaximize();
@@ -124,27 +167,27 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  ipcMain.handle('window:close', () => {
+  handleTrusted('window:close', () => {
     mainWindow?.close();
   });
 
-  ipcMain.handle('window:is-maximized', () => {
+  handleTrusted('window:is-maximized', () => {
     return mainWindow?.isMaximized() ?? false;
   });
 
-  ipcMain.handle('window:set-opacity', (_event, opacity: number) => {
+  handleTrusted('window:set-opacity', (_event, opacity: number) => {
     const clamped = clampOpacity(opacity);
     mainWindow?.setOpacity(clamped);
   });
 
-  ipcMain.handle('window:toggle-always-on-top', () => {
+  handleTrusted('window:toggle-always-on-top', () => {
     if (!mainWindow) return false;
     const next = !mainWindow.isAlwaysOnTop();
     mainWindow.setAlwaysOnTop(next, next ? 'screen-saver' : 'normal');
     return next;
   });
 
-  ipcMain.handle('theme:get-system-dark', () => {
+  handleTrusted('theme:get-system-dark', () => {
     return nativeTheme.shouldUseDarkColors;
   });
 
@@ -152,11 +195,11 @@ function registerIpcHandlers(): void {
     mainWindow?.webContents.send('theme:system-changed', nativeTheme.shouldUseDarkColors);
   });
 
-  ipcMain.handle('settings:get', () => {
+  handleTrusted('settings:get', () => {
     return currentSettings;
   });
 
-  ipcMain.handle('settings:update', async (_event, partial: Partial<AppSettings>) => {
+  handleTrusted('settings:update', async (_event, partial: Partial<AppSettings>) => {
     currentSettings = {
       ...currentSettings,
       ...partial,
@@ -173,11 +216,11 @@ function registerIpcHandlers(): void {
     return currentSettings;
   });
 
-  ipcMain.handle('vault:get-info', async () => {
+  handleTrusted('vault:get-info', async () => {
     return getVaultInfo();
   });
 
-  ipcMain.handle('vault:choose-existing', async (_event, preferredPath?: string) => {
+  handleTrusted('vault:choose-existing', async (_event, preferredPath?: string) => {
     if (!mainWindow) return null;
     const basePath = preferredPath?.trim() || currentSettings.vaultPath;
     const defaultDir = await resolveExistingDialogDir(path.dirname(basePath));
@@ -195,7 +238,7 @@ function registerIpcHandlers(): void {
     return getVaultInfo();
   });
 
-  ipcMain.handle('vault:choose-new', async (_event, preferredPath?: string) => {
+  handleTrusted('vault:choose-new', async (_event, preferredPath?: string) => {
     if (!mainWindow) return null;
     const basePath = preferredPath?.trim() || currentSettings.vaultPath;
     const existingDir = await resolveExistingDialogDir(path.dirname(basePath));
@@ -212,7 +255,7 @@ function registerIpcHandlers(): void {
     return getVaultInfo();
   });
 
-  ipcMain.handle('vault:move-file', async () => {
+  handleTrusted('vault:move-file', async () => {
     if (!mainWindow || !activeDerivedKey) {
       throw new Error('Desbloqueie o cofre antes de mover o arquivo.');
     }
@@ -246,9 +289,9 @@ function registerIpcHandlers(): void {
     return getVaultInfo();
   });
 
-  ipcMain.handle('vault:create', async (_event, masterPassword: string, targetPath?: string) => {
-    if (!masterPassword || masterPassword.length < 4) {
-      throw new Error('A senha mestre deve ter pelo menos 4 caracteres.');
+  handleTrusted('vault:create', async (_event, masterPassword: string, targetPath?: string) => {
+    if (!masterPassword || masterPassword.length < 6) {
+      throw new Error('A senha mestre deve ter pelo menos 6 caracteres.');
     }
     const destination = targetPath?.trim() || currentSettings.vaultPath;
     const emptyVault = createEmptyVaultData();
@@ -262,7 +305,7 @@ function registerIpcHandlers(): void {
     return emptyVault;
   });
 
-  ipcMain.handle('vault:unlock', async (_event, masterPassword: string) => {
+  handleTrusted('vault:unlock', async (_event, masterPassword: string) => {
     const exists = await fileExists(currentSettings.vaultPath);
     if (!exists) {
       throw new Error('Arquivo do cofre não encontrado no caminho configurado.');
@@ -273,7 +316,7 @@ function registerIpcHandlers(): void {
     return data;
   });
 
-  ipcMain.handle('vault:save', async (_event, data: VaultData) => {
+  handleTrusted('vault:save', async (_event, data: VaultData) => {
     if (!activeDerivedKey) {
       throw new Error('Cofre bloqueado. Desbloqueie novamente para salvar.');
     }
@@ -281,9 +324,9 @@ function registerIpcHandlers(): void {
     await saveVaultFileWithKey(currentSettings.vaultPath, data, activeDerivedKey);
   });
 
-  ipcMain.handle('vault:change-password', async (_event, currentPassword: string, newPassword: string) => {
-    if (!newPassword || newPassword.length < 4) {
-      throw new Error('A nova senha mestre deve ter pelo menos 4 caracteres.');
+  handleTrusted('vault:change-password', async (_event, currentPassword: string, newPassword: string) => {
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('A nova senha mestre deve ter pelo menos 6 caracteres.');
     }
     const data = await loadVaultFile(currentSettings.vaultPath, currentPassword);
     const derived = await deriveVaultKey(newPassword);
@@ -292,11 +335,11 @@ function registerIpcHandlers(): void {
     activeDerivedKey = derived;
   });
 
-  ipcMain.handle('vault:lock', () => {
+  handleTrusted('vault:lock', () => {
     clearActiveSession();
   });
 
-  ipcMain.handle('vault:export-backup', async () => {
+  handleTrusted('vault:export-backup', async () => {
     if (!mainWindow || !activeDerivedKey) {
       throw new Error('Desbloqueie o cofre para exportar um backup.');
     }
@@ -316,7 +359,7 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('vault:import-chrome-csv', async (): Promise<ChromeImportResult | null> => {
+  handleTrusted('vault:import-chrome-csv', async (): Promise<ChromeImportResult | null> => {
     if (!mainWindow || !activeDerivedKey) {
       throw new Error('Desbloqueie o cofre antes de importar senhas.');
     }
@@ -347,7 +390,7 @@ function registerIpcHandlers(): void {
     };
   });
 
-  ipcMain.handle('clipboard:copy', (_event, text: string, clearAfterSeconds: number) => {
+  handleTrusted('clipboard:copy', (_event, text: string, clearAfterSeconds: number) => {
     clipboard.writeText(text);
     lastCopiedValue = text;
 

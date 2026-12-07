@@ -317,8 +317,10 @@ interface Window {
 
   function updatePasswordStrengthMeter(): void {
     const meter = el('password-strength-meter');
+    const warningEl = el('password-length-warning');
     if (!isCreateMode) {
       meter.classList.add('hidden');
+      warningEl.classList.add('hidden');
       return;
     }
     meter.classList.remove('hidden');
@@ -327,6 +329,7 @@ interface Window {
     meter.setAttribute('data-level', String(level));
     el('password-strength-label').textContent = label;
     el('password-strength-hint').textContent = hint;
+    warningEl.classList.toggle('hidden', password.length === 0 || password.length > 8);
   }
 
   function setCreateMode(create: boolean): void {
@@ -1056,6 +1059,11 @@ interface Window {
 
       const password = el<HTMLInputElement>('master-password-input').value;
       const confirm = el<HTMLInputElement>('confirm-password-input').value;
+
+      if (isCreateMode && password.length < 6) {
+        errorEl.textContent = 'A senha mestre deve ter pelo menos 6 caracteres.';
+        return;
+      }
 
       if (isCreateMode && password !== confirm) {
         errorEl.textContent = 'As senhas digitadas não coincidem.';

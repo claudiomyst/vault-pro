@@ -1384,6 +1384,17 @@ button:disabled {
   color: var(--text-muted);
 }
 
+.strength-warning {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: var(--warning);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
 /* Category Manager Modal */
 .cat-add-row {
   display: flex;
