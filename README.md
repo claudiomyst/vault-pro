@@ -2,6 +2,9 @@
 
 Aplicativo desktop para Windows focado em privacidade e segurança local para armazenar senhas, códigos de recuperação, chaves de API e quaisquer dados estruturados em pares dinâmicos (**Label + Valor**), protegidos por senha mestre com criptografia **AES-256-GCM**.
 
+> [!NOTE]
+> **Leve seu cofre com você (Versão Portátil / Pendrive):** além do instalador tradicional, o Vault Pro conta com uma versão 100% portátil. Basta colocá-la em um pendrive junto com seu arquivo `.vlt` para carregar suas senhas e dados mais importantes no bolso e abrir em qualquer computador Windows, sem precisar instalar nada.
+
 ---
 
 ## Capturas de Tela
