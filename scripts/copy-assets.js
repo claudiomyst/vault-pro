@@ -18,3 +18,10 @@ function copyDir(src, dest) {
 }
 
 copyDir(srcRenderer, distRenderer);
+
+const buildIcon = path.join(__dirname, '..', 'build', 'icon.png');
+const distAssets = path.join(__dirname, '..', 'dist', 'assets');
+if (fs.existsSync(buildIcon)) {
+  fs.mkdirSync(distAssets, { recursive: true });
+  fs.copyFileSync(buildIcon, path.join(distAssets, 'icon.png'));
+}

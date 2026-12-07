@@ -54,12 +54,14 @@ function clampOpacity(value: number): number {
 }
 
 function createWindow(): void {
+  const iconPath = path.join(__dirname, '..', '..', 'assets', 'icon.png');
   mainWindow = new BrowserWindow({
     width: 1220,
     height: 760,
     minWidth: 880,
     minHeight: 600,
     frame: false,
+    icon: iconPath,
     backgroundColor: '#070708',
     opacity: clampOpacity(currentSettings.windowOpacity),
     show: false,

@@ -21,6 +21,7 @@
   "build": {
     "appId": "com.vaultpro.desktop",
     "productName": "Vault Pro",
+    "icon": "build/icon.ico",
     "directories": {
       "output": "release"
     },
@@ -29,6 +30,7 @@
       "!dist/tests/**/*"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
