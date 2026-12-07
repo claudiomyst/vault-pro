@@ -57,6 +57,19 @@
           </button>
         </div>
 
+        <div id="password-strength-meter" class="strength-meter hidden" aria-live="polite">
+          <div class="strength-bars" aria-hidden="true">
+            <span class="strength-bar" data-bar="1"></span>
+            <span class="strength-bar" data-bar="2"></span>
+            <span class="strength-bar" data-bar="3"></span>
+            <span class="strength-bar" data-bar="4"></span>
+          </div>
+          <div class="strength-info">
+            <span class="strength-label" id="password-strength-label">Digite uma senha</span>
+            <span class="strength-hint" id="password-strength-hint">Use 12+ caracteres, letras, números e símbolos</span>
+          </div>
+        </div>
+
         <div id="confirm-password-group" class="form-group hidden" style="margin-top: 8px;">
           <label class="form-label" for="confirm-password-input">Confirmar Senha Mestre</label>
           <div class="input-wrapper">
@@ -97,8 +110,8 @@
       <nav class="nav-list" id="category-list" aria-label="Categorias"></nav>
 
       <button type="button" class="nav-add" id="btn-new-category">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span>Nova categoria</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <span>Configurar categorias</span>
       </button>
 
       <div class="sidebar-footer">
@@ -231,25 +244,26 @@
     </div>
   </div>
 
-  <!-- Modal: Nova Categoria -->
-  <div id="category-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card" style="max-width: 400px;">
+  <!-- Modal: Configurar Categorias -->
+  <div id="category-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="category-modal-title">
+    <div class="modal-card" style="max-width: 480px;">
       <div class="modal-header">
-        <h3 class="modal-title">Nova categoria</h3>
-        <button type="button" class="icon-action" id="btn-close-category-modal">✕</button>
+        <h3 class="modal-title" id="category-modal-title">Configurar categorias</h3>
+        <button type="button" class="icon-action" id="btn-close-category-modal" aria-label="Fechar">✕</button>
       </div>
-      <form id="category-form" class="modal-body">
-        <div class="form-group">
-          <label class="form-label" for="category-name-input">Nome da categoria</label>
-          <div class="input-wrapper">
-            <input type="text" id="category-name-input" class="text-input" placeholder="Ex.: Trabalho, Jogos, Servidores" required />
+      <div class="modal-body">
+        <form id="category-form" class="cat-add-row">
+          <div class="input-wrapper" style="flex: 1;">
+            <input type="text" id="category-name-input" class="text-input" placeholder="Nova categoria (ex.: Trabalho, Servidores)" />
           </div>
-        </div>
+          <button type="submit" class="btn-primary">Adicionar</button>
+        </form>
         <div class="error-inline" id="category-form-error"></div>
-      </form>
+
+        <div class="cat-manager-list" id="category-manager-list"></div>
+      </div>
       <div class="modal-footer">
-        <button type="button" class="btn-secondary" id="btn-cancel-category-modal">Cancelar</button>
-        <button type="submit" form="category-form" class="btn-primary">Criar categoria</button>
+        <button type="button" class="btn-primary" id="btn-cancel-category-modal">Concluir</button>
       </div>
     </div>
   </div>

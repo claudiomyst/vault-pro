@@ -262,6 +262,73 @@ interface Window {
     }
   }
 
+  function evaluatePasswordStrength(password: string): {
+    level: number;
+    label: string;
+    hint: string;
+  } {
+    if (!password) {
+      return {
+        level: 0,
+        label: 'Digite uma senha',
+        hint: 'Use 12+ caracteres, letras, números e símbolos'
+      };
+    }
+
+    const hasLower = /[a-z]/.test(password);
+    const hasUpper = /[A-Z]/.test(password);
+    const hasDigit = /\d/.test(password);
+    const hasSymbol = /[^a-zA-Z0-9]/.test(password);
+
+    let score = 0;
+    if (password.length >= 8) score += 1;
+    if (password.length >= 12) score += 1;
+    if (hasLower && hasUpper) score += 1;
+    if (hasDigit) score += 1;
+    if (hasSymbol) score += 1;
+
+    if (password.length < 6 || score <= 1) {
+      return {
+        level: 1,
+        label: 'Muito fraca',
+        hint: 'Aumente para pelo menos 8 caracteres'
+      };
+    }
+    if (score === 2) {
+      return {
+        level: 2,
+        label: 'Fraca',
+        hint: 'Combine maiúsculas, números e símbolos'
+      };
+    }
+    if (score === 3 || score === 4) {
+      return {
+        level: 3,
+        label: 'Boa',
+        hint: password.length < 12 ? 'Com 12+ caracteres fica ainda mais segura' : 'Adicione mais variedade de caracteres'
+      };
+    }
+    return {
+      level: 4,
+      label: 'Forte',
+      hint: 'Excelente proteção para seu cofre'
+    };
+  }
+
+  function updatePasswordStrengthMeter(): void {
+    const meter = el('password-strength-meter');
+    if (!isCreateMode) {
+      meter.classList.add('hidden');
+      return;
+    }
+    meter.classList.remove('hidden');
+    const password = el<HTMLInputElement>('master-password-input').value;
+    const { level, label, hint } = evaluatePasswordStrength(password);
+    meter.setAttribute('data-level', String(level));
+    el('password-strength-label').textContent = label;
+    el('password-strength-hint').textContent = hint;
+  }
+
   function setCreateMode(create: boolean): void {
     isCreateMode = create;
     el('unlock-heading').textContent = create ? 'Criar Novo Cofre' : 'Desbloquear Cofre';
@@ -277,6 +344,7 @@ interface Window {
       ? 'Já possui um arquivo .vlt?'
       : 'Deseja criar um cofre em outra pasta?';
     el('unlock-error').textContent = '';
+    updatePasswordStrengthMeter();
   }
 
   async function lockCurrentVault(): Promise<void> {
@@ -362,11 +430,91 @@ interface Window {
     isSelectMode = false;
     await persistVault();
     renderAll();
+    if (!el('category-modal').classList.contains('hidden')) {
+      renderCategoryManagerList();
+    }
     showToast(
       itemCount > 0
         ? `Categoria "${cat.name}" e ${itemCount} item(ns) excluídos.`
         : `Categoria "${cat.name}" excluída.`
     );
+  }
+
+  function renderCategoryManagerList(): void {
+    if (!vaultData) return;
+    const list = el('category-manager-list');
+    list.innerHTML = '';
+
+    if (vaultData.categories.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'field-hint';
+      empty.textContent = 'Nenhuma categoria cadastrada. Adicione uma acima.';
+      list.appendChild(empty);
+      return;
+    }
+
+    vaultData.categories.forEach((cat, index) => {
+      const count = vaultData!.items.filter((i) => i.categoryId === cat.id).length;
+
+      const row = document.createElement('div');
+      row.className = 'cat-manager-row';
+
+      const info = document.createElement('div');
+      info.className = 'cat-manager-info';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'cat-manager-name';
+      nameEl.textContent = cat.name;
+
+      const countEl = document.createElement('span');
+      countEl.className = 'cat-manager-count mono';
+      countEl.textContent = `${count} item(ns)`;
+
+      info.append(nameEl, countEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'cat-manager-actions';
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'icon-action';
+      upBtn.title = 'Mover para cima';
+      upBtn.textContent = '↑';
+      upBtn.disabled = index === 0;
+      upBtn.addEventListener('click', () => void moveCategory(index, -1));
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'icon-action';
+      downBtn.title = 'Mover para baixo';
+      downBtn.textContent = '↓';
+      downBtn.disabled = index === vaultData!.categories.length - 1;
+      downBtn.addEventListener('click', () => void moveCategory(index, 1));
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'icon-action';
+      delBtn.style.color = 'var(--danger)';
+      delBtn.title = `Excluir categoria "${cat.name}"`;
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', () => void deleteCategory(cat.id));
+
+      actions.append(upBtn, downBtn, delBtn);
+      row.append(info, actions);
+      list.appendChild(row);
+    });
+  }
+
+  async function moveCategory(index: number, delta: number): Promise<void> {
+    if (!vaultData) return;
+    const target = index + delta;
+    if (target < 0 || target >= vaultData.categories.length) return;
+
+    const list = vaultData.categories;
+    [list[index], list[target]] = [list[target], list[index]];
+    await persistVault();
+    renderCategories();
+    renderCategoryManagerList();
   }
 
   function createCategoryButton(id: string, name: string, count: number): HTMLButtonElement {
@@ -869,6 +1017,10 @@ interface Window {
       el('btn-toggle-master-eye').innerHTML = show ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
     });
 
+    el<HTMLInputElement>('master-password-input').addEventListener('input', () => {
+      updatePasswordStrengthMeter();
+    });
+
     el<HTMLInputElement>('unlock-vault-path').addEventListener('change', async () => {
       const input = el<HTMLInputElement>('unlock-vault-path');
       const typedPath = input.value.trim();
@@ -1046,6 +1198,7 @@ interface Window {
     el('btn-new-category').addEventListener('click', () => {
       el<HTMLInputElement>('category-name-input').value = '';
       el('category-form-error').textContent = '';
+      renderCategoryManagerList();
       el('category-modal').classList.remove('hidden');
       el<HTMLInputElement>('category-name-input').focus();
     });
@@ -1055,16 +1208,26 @@ interface Window {
     el('category-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       if (!vaultData) return;
-      const name = el<HTMLInputElement>('category-name-input').value.trim();
+      const errorEl = el('category-form-error');
+      errorEl.textContent = '';
+
+      const input = el<HTMLInputElement>('category-name-input');
+      const name = input.value.trim();
       if (!name) {
-        el('category-form-error').textContent = 'Informe um nome para a categoria.';
+        errorEl.textContent = 'Informe um nome para a categoria.';
         return;
       }
+      if (vaultData.categories.some((c) => c.name.trim().toLowerCase() === name.toLowerCase())) {
+        errorEl.textContent = 'Já existe uma categoria com esse nome.';
+        return;
+      }
+
       const newCat: VaultCategoryModel = { id: generateId('cat'), name, icon: 'folder' };
       vaultData.categories.push(newCat);
+      input.value = '';
       await persistVault();
-      el('category-modal').classList.add('hidden');
       renderCategories();
+      renderCategoryManagerList();
     });
 
     el('btn-open-settings').addEventListener('click', openSettingsModal);

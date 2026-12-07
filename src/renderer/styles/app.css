@@ -1318,6 +1318,128 @@ button:disabled {
   border-left-color: var(--danger);
 }
 
+/* Password Strength Meter */
+.strength-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.strength-bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.strength-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-card-active);
+  transition: background-color 0.15s ease;
+}
+
+.strength-meter[data-level='1'] .strength-bar[data-bar='1'] {
+  background: var(--danger);
+}
+
+.strength-meter[data-level='2'] .strength-bar[data-bar='1'],
+.strength-meter[data-level='2'] .strength-bar[data-bar='2'] {
+  background: var(--warning);
+}
+
+.strength-meter[data-level='3'] .strength-bar[data-bar='1'],
+.strength-meter[data-level='3'] .strength-bar[data-bar='2'],
+.strength-meter[data-level='3'] .strength-bar[data-bar='3'] {
+  background: #84cc16;
+}
+
+.strength-meter[data-level='4'] .strength-bar {
+  background: var(--success);
+}
+
+.strength-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.strength-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.strength-meter[data-level='1'] .strength-label { color: var(--danger); }
+.strength-meter[data-level='2'] .strength-label { color: var(--warning); }
+.strength-meter[data-level='3'] .strength-label { color: #84cc16; }
+.strength-meter[data-level='4'] .strength-label { color: var(--success); }
+
+.strength-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Category Manager Modal */
+.cat-add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cat-manager-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.cat-manager-row {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cat-manager-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cat-manager-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cat-manager-count {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.cat-manager-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 @media (max-width: 900px) {
   .content-split {
     flex-direction: column;
