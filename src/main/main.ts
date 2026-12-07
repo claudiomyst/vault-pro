@@ -1,7 +1,13 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { AppSettings, VaultData, VaultFileInfo } from '../shared/types';
+import {
+  AppSettings,
+  ChromeImportResult,
+  VaultData,
+  VaultFileInfo
+} from '../shared/types';
+import { parseChromePasswordsCsv } from './chromeCsvImporter';
 import { createEmptyVaultData, loadVaultFile, mapVaultFsError, saveVaultFile } from './cryptoVault';
 import { SettingsStore } from './settingsStore';
 
@@ -21,6 +27,20 @@ async function fileExists(targetPath: string): Promise<boolean> {
   }
 }
 
+async function resolveExistingDialogDir(targetDir: string): Promise<string> {
+  let current = path.resolve(targetDir);
+  while (true) {
+    if (await fileExists(current)) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return app.getPath('documents');
+    }
+    current = parent;
+  }
+}
+
 async function getVaultInfo(): Promise<VaultFileInfo> {
   return {
     path: currentSettings.vaultPath,
@@ -29,7 +49,7 @@ async function getVaultInfo(): Promise<VaultFileInfo> {
 }
 
 function clampOpacity(value: number): number {
-  if (!Number.isFinite(value)) return 0.98;
+  if (!Number.isFinite(value)) return 1;
   return Math.min(1, Math.max(0.65, value));
 }
 
@@ -139,11 +159,13 @@ function registerIpcHandlers(): void {
     return getVaultInfo();
   });
 
-  ipcMain.handle('vault:choose-existing', async () => {
+  ipcMain.handle('vault:choose-existing', async (_event, preferredPath?: string) => {
     if (!mainWindow) return null;
+    const basePath = preferredPath?.trim() || currentSettings.vaultPath;
+    const defaultDir = await resolveExistingDialogDir(path.dirname(basePath));
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Selecionar arquivo do cofre (.vlt)',
-      defaultPath: path.dirname(currentSettings.vaultPath),
+      defaultPath: defaultDir,
       filters: [{ name: 'Cofre Vault Pro', extensions: ['vlt'] }],
       properties: ['openFile']
     });
@@ -155,11 +177,14 @@ function registerIpcHandlers(): void {
     return getVaultInfo();
   });
 
-  ipcMain.handle('vault:choose-new', async () => {
+  ipcMain.handle('vault:choose-new', async (_event, preferredPath?: string) => {
     if (!mainWindow) return null;
+    const basePath = preferredPath?.trim() || currentSettings.vaultPath;
+    const existingDir = await resolveExistingDialogDir(path.dirname(basePath));
+    const fileName = path.basename(basePath) || 'meu-cofre.vlt';
     const result = await dialog.showSaveDialog(mainWindow, {
       title: 'Escolher onde salvar o novo cofre',
-      defaultPath: currentSettings.vaultPath,
+      defaultPath: path.join(existingDir, fileName),
       filters: [{ name: 'Cofre Vault Pro', extensions: ['vlt'] }]
     });
     if (result.canceled || !result.filePath) return null;
@@ -258,6 +283,37 @@ function registerIpcHandlers(): void {
       console.error('[Vault Pro] Erro ao exportar backup do cofre:', err);
       throw mapVaultFsError(err, result.filePath, 'save');
     }
+  });
+
+  ipcMain.handle('vault:import-chrome-csv', async (): Promise<ChromeImportResult | null> => {
+    if (!mainWindow || !activeMasterPassword) {
+      throw new Error('Desbloqueie o cofre antes de importar senhas.');
+    }
+
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecionar arquivo CSV exportado do Google Chrome',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Arquivo CSV', extensions: ['csv'] },
+        { name: 'Todos os arquivos', extensions: ['*'] }
+      ]
+    });
+
+    if (result.canceled || result.filePaths.length === 0) return null;
+
+    const filePath = result.filePaths[0];
+    const stat = await fs.stat(filePath);
+    if (stat.size > 20 * 1024 * 1024) {
+      throw new Error('O arquivo CSV selecionado é muito grande (máximo 20 MB).');
+    }
+
+    const content = await fs.readFile(filePath, 'utf8');
+    const parsed = parseChromePasswordsCsv(content);
+    return {
+      fileName: path.basename(filePath),
+      items: parsed.items,
+      skippedCount: parsed.skippedCount
+    };
   });
 
   ipcMain.handle('clipboard:copy', (_event, text: string, clearAfterSeconds: number) => {

@@ -43,7 +43,7 @@
         </div>
         <div class="vault-selector">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          <span class="vault-path-text" id="unlock-vault-path">...</span>
+          <input type="text" class="vault-path-input" id="unlock-vault-path" spellcheck="false" autocomplete="off" aria-label="Local do arquivo do cofre" />
           <button type="button" class="btn-ghost-sm" id="btn-choose-vault">Alterar...</button>
         </div>
       </div>
@@ -102,13 +102,6 @@
       </button>
 
       <div class="sidebar-footer">
-        <div class="vault-path-box">
-          <div class="vault-path-header">
-            <span>Arquivo do cofre</span>
-            <button type="button" class="link-btn" id="btn-sidebar-settings-path" style="font-size: 11px;">Alterar</button>
-          </div>
-          <div class="vault-path-text" id="sidebar-vault-path" title="">...</div>
-        </div>
         <div class="footer-actions">
           <button type="button" class="footer-btn" id="btn-open-settings">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -145,6 +138,18 @@
           <button type="button" class="pill highlight-pill" data-filter="highlighted">Destaques</button>
           <button type="button" class="pill" data-filter="favorite">Favoritos</button>
           <button type="button" class="pill" data-filter="recent">Recentes</button>
+          <button type="button" class="btn-ghost-sm" id="btn-toggle-select-mode">Editar</button>
+        </div>
+      </div>
+
+      <div id="bulk-action-bar" class="bulk-bar hidden">
+        <span class="bulk-count" id="bulk-selected-count">0 selecionado(s)</span>
+        <div class="bulk-actions">
+          <button type="button" class="btn-danger-sm hidden" id="btn-bulk-delete-category">Excluir categoria</button>
+          <button type="button" class="btn-ghost-sm" id="btn-bulk-select-all">Selecionar todos</button>
+          <button type="button" class="btn-ghost-sm" id="btn-bulk-clear">Limpar</button>
+          <button type="button" class="btn-danger-sm" id="btn-bulk-delete" disabled>Excluir selecionados</button>
+          <button type="button" class="btn-ghost-sm" id="btn-bulk-cancel">Cancelar</button>
         </div>
       </div>
 
@@ -152,6 +157,15 @@
         <div class="items-list" id="items-list"></div>
         <section class="detail-panel" id="detail-panel"></section>
       </div>
+
+      <footer class="main-footer">
+        <div class="main-footer-vault">
+          <span class="main-footer-label">Arquivo do cofre:</span>
+          <span class="vault-path-text" id="sidebar-vault-path" title="">...</span>
+          <button type="button" class="link-btn" id="btn-sidebar-settings-path" style="font-size: 11.5px;">Alterar</button>
+        </div>
+        <span class="main-footer-version mono">v1.1.0</span>
+      </footer>
     </main>
   </div>
 
@@ -258,9 +272,9 @@
           <div class="opacity-control">
             <div class="form-label">
               <span>Transparência da janela (opacidade)</span>
-              <span id="opacity-value-label" class="mono">98%</span>
+              <span id="opacity-value-label" class="mono">100%</span>
             </div>
-            <input type="range" id="settings-opacity" class="range-slider" min="65" max="100" step="1" value="98" />
+            <input type="range" id="settings-opacity" class="range-slider" min="65" max="100" step="1" value="100" />
           </div>
         </div>
 
@@ -272,19 +286,31 @@
           <div class="color-grid">
             <label class="color-item">
               <span>Fundo principal</span>
-              <input type="color" id="color-bg-base" class="color-picker" />
+              <div class="color-controls">
+                <input type="text" id="hex-bg-base" class="color-hex-input mono" maxlength="7" placeholder="#070708" spellcheck="false" />
+                <input type="color" id="color-bg-base" class="color-picker" />
+              </div>
             </label>
             <label class="color-item">
               <span>Barra lateral</span>
-              <input type="color" id="color-bg-sidebar" class="color-picker" />
+              <div class="color-controls">
+                <input type="text" id="hex-bg-sidebar" class="color-hex-input mono" maxlength="7" placeholder="#111114" spellcheck="false" />
+                <input type="color" id="color-bg-sidebar" class="color-picker" />
+              </div>
             </label>
             <label class="color-item">
               <span>Botões / Destaque</span>
-              <input type="color" id="color-accent" class="color-picker" />
+              <div class="color-controls">
+                <input type="text" id="hex-accent" class="color-hex-input mono" maxlength="7" placeholder="#ef4444" spellcheck="false" />
+                <input type="color" id="color-accent" class="color-picker" />
+              </div>
             </label>
             <label class="color-item">
               <span>Textos</span>
-              <input type="color" id="color-text-secondary" class="color-picker" />
+              <div class="color-controls">
+                <input type="text" id="hex-text-secondary" class="color-hex-input mono" maxlength="7" placeholder="#b5b6be" spellcheck="false" />
+                <input type="color" id="color-text-secondary" class="color-picker" />
+              </div>
             </label>
           </div>
         </div>
@@ -299,6 +325,7 @@
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn-secondary" id="btn-settings-move-vault">Mover cofre para outra pasta...</button>
             <button type="button" class="btn-secondary" id="btn-settings-export-backup">Exportar backup (.vlt)</button>
+            <button type="button" class="btn-secondary" id="btn-settings-import-chrome">Importar do Chrome (CSV)...</button>
           </div>
         </div>
 
@@ -325,6 +352,71 @@
       </div>
     </div>
   </div>
+
+  <!-- Modal: Importar Senhas do Chrome (CSV) -->
+  <div id="chrome-import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="chrome-import-modal-title">
+    <div class="modal-card" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="chrome-import-modal-title">Importar senhas do Google Chrome</h3>
+        <button type="button" class="icon-action" id="btn-close-chrome-import-modal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="import-intro">
+          Traga suas senhas salvas no Chrome para o cofre criptografado. Tudo será organizado automaticamente na categoria <strong>Importados</strong>.
+        </p>
+
+        <ol class="import-steps-list">
+          <li>
+            Copie o endereço e cole na barra de endereços do Chrome:
+            <div class="copy-url-row">
+              <code class="copy-url-code">chrome://password-manager/settings</code>
+              <button type="button" class="btn-ghost-sm" id="btn-copy-chrome-url">Copiar link</button>
+            </div>
+          </li>
+          <li>Clique em <strong>Exportar senhas</strong> e salve o arquivo <code>.csv</code>.</li>
+          <li>Selecione o arquivo salvo abaixo para importar.</li>
+        </ol>
+
+        <div id="chrome-link-feedback" class="field-hint hidden"></div>
+
+        <div id="chrome-import-preview" class="import-preview hidden">
+          <div class="import-preview-title" id="chrome-import-summary"></div>
+          <div class="field-hint" id="chrome-import-sub"></div>
+        </div>
+
+        <p class="field-hint">
+          Dica de segurança: após concluir a importação, exclua o arquivo <code>.csv</code> do computador, pois ele contém suas senhas sem criptografia.
+        </p>
+
+        <div class="error-inline" id="chrome-import-error"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="btn-skip-chrome-import">Agora não</button>
+        <button type="button" class="btn-primary" id="btn-select-chrome-csv">Selecionar arquivo CSV...</button>
+        <button type="button" class="btn-primary hidden" id="btn-confirm-chrome-import">Importar senhas</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmação -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-card" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="confirm-modal-title">Confirmar ação</h3>
+        <button type="button" class="icon-action" id="btn-close-confirm-modal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="import-intro" id="confirm-modal-message"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" id="btn-cancel-confirm-modal">Cancelar</button>
+        <button type="button" class="btn-danger" id="btn-accept-confirm-modal">Excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Feedback -->
+  <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
 
   <script src="./scripts/app.js"></script>
 </body>

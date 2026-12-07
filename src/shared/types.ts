@@ -14,6 +14,7 @@ export interface AppSettings {
   windowOpacity: number;
   autoLockMinutes: number;
   clearClipboardSeconds: number;
+  chromeImportPrompted: boolean;
 }
 
 export interface VaultField {
@@ -51,4 +52,10 @@ export interface VaultData {
 export interface VaultFileInfo {
   path: string;
   exists: boolean;
+}
+
+export interface ChromeImportResult {
+  fileName: string;
+  items: VaultItem[];
+  skippedCount: number;
 }

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { AppSettings, VaultData, VaultFileInfo } from '../shared/types';
+import { AppSettings, ChromeImportResult, VaultData, VaultFileInfo } from '../shared/types';
 
 export interface VaultApi {
   windowControls: {
@@ -21,8 +21,8 @@ export interface VaultApi {
   };
   vault: {
     getInfo: () => Promise<VaultFileInfo>;
-    chooseExistingFile: () => Promise<VaultFileInfo | null>;
-    chooseNewFileLocation: () => Promise<VaultFileInfo | null>;
+    chooseExistingFile: (preferredPath?: string) => Promise<VaultFileInfo | null>;
+    chooseNewFileLocation: (preferredPath?: string) => Promise<VaultFileInfo | null>;
     moveVaultFile: () => Promise<VaultFileInfo | null>;
     createVault: (masterPassword: string, targetPath?: string) => Promise<VaultData>;
     unlockVault: (masterPassword: string) => Promise<VaultData>;
@@ -30,6 +30,7 @@ export interface VaultApi {
     changeMasterPassword: (currentPassword: string, newPassword: string) => Promise<void>;
     lockVault: () => Promise<void>;
     exportBackup: () => Promise<string | null>;
+    importChromeCsv: () => Promise<ChromeImportResult | null>;
   };
   clipboard: {
     copyText: (text: string, clearAfterSeconds: number) => Promise<void>;
@@ -60,8 +61,8 @@ const api: VaultApi = {
   },
   vault: {
     getInfo: () => ipcRenderer.invoke('vault:get-info'),
-    chooseExistingFile: () => ipcRenderer.invoke('vault:choose-existing'),
-    chooseNewFileLocation: () => ipcRenderer.invoke('vault:choose-new'),
+    chooseExistingFile: (preferredPath) => ipcRenderer.invoke('vault:choose-existing', preferredPath),
+    chooseNewFileLocation: (preferredPath) => ipcRenderer.invoke('vault:choose-new', preferredPath),
     moveVaultFile: () => ipcRenderer.invoke('vault:move-file'),
     createVault: (masterPassword, targetPath) =>
       ipcRenderer.invoke('vault:create', masterPassword, targetPath),
@@ -70,7 +71,8 @@ const api: VaultApi = {
     changeMasterPassword: (currentPassword, newPassword) =>
       ipcRenderer.invoke('vault:change-password', currentPassword, newPassword),
     lockVault: () => ipcRenderer.invoke('vault:lock'),
-    exportBackup: () => ipcRenderer.invoke('vault:export-backup')
+    exportBackup: () => ipcRenderer.invoke('vault:export-backup'),
+    importChromeCsv: () => ipcRenderer.invoke('vault:import-chrome-csv')
   },
   clipboard: {
     copyText: (text, clearAfterSeconds) =>

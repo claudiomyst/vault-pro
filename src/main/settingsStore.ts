@@ -8,9 +8,10 @@ export function getDefaultSettings(defaultVaultDir: string): AppSettings {
     vaultPath: path.join(defaultVaultDir, 'meu-cofre.vlt'),
     themeMode: 'dark',
     customColors: {},
-    windowOpacity: 0.98,
+    windowOpacity: 1,
     autoLockMinutes: 10,
-    clearClipboardSeconds: 30
+    clearClipboardSeconds: 30,
+    chromeImportPrompted: false
   };
 }
 

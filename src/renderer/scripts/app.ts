@@ -42,6 +42,7 @@ interface AppSettingsModel {
   windowOpacity: number;
   autoLockMinutes: number;
   clearClipboardSeconds: number;
+  chromeImportPrompted: boolean;
 }
 
 interface Window {
@@ -65,8 +66,8 @@ interface Window {
     };
     vault: {
       getInfo: () => Promise<{ path: string; exists: boolean }>;
-      chooseExistingFile: () => Promise<{ path: string; exists: boolean } | null>;
-      chooseNewFileLocation: () => Promise<{ path: string; exists: boolean } | null>;
+      chooseExistingFile: (preferredPath?: string) => Promise<{ path: string; exists: boolean } | null>;
+      chooseNewFileLocation: (preferredPath?: string) => Promise<{ path: string; exists: boolean } | null>;
       moveVaultFile: () => Promise<{ path: string; exists: boolean } | null>;
       createVault: (masterPassword: string, targetPath?: string) => Promise<VaultDataModel>;
       unlockVault: (masterPassword: string) => Promise<VaultDataModel>;
@@ -74,6 +75,7 @@ interface Window {
       changeMasterPassword: (currentPassword: string, newPassword: string) => Promise<void>;
       lockVault: () => Promise<void>;
       exportBackup: () => Promise<string | null>;
+      importChromeCsv: () => Promise<{ fileName: string; items: VaultItemModel[]; skippedCount: number } | null>;
     };
     clipboard: {
       copyText: (text: string, clearAfterSeconds: number) => Promise<void>;
@@ -109,6 +111,50 @@ interface Window {
   let editingItemId: string | null = null;
   let revealedFields = new Set<string>();
   let idleTimer: number | null = null;
+  let pendingChromeImportItems: VaultItemModel[] | null = null;
+  let isSelectMode = false;
+  const selectedItemIds = new Set<string>();
+  let toastTimer: number | null = null;
+  let confirmResolver: ((accepted: boolean) => void) | null = null;
+
+  function showToast(message: string, isError = false): void {
+    const banner = el('toast-banner');
+    banner.textContent = message;
+    banner.classList.toggle('error', isError);
+    banner.classList.remove('hidden');
+
+    if (toastTimer) {
+      window.clearTimeout(toastTimer);
+    }
+    toastTimer = window.setTimeout(() => {
+      banner.classList.add('hidden');
+      toastTimer = null;
+    }, 4200);
+  }
+
+  function askConfirm(title: string, message: string, confirmLabel = 'Excluir'): Promise<boolean> {
+    if (confirmResolver) {
+      confirmResolver(false);
+      confirmResolver = null;
+    }
+    el('confirm-modal-title').textContent = title;
+    el('confirm-modal-message').textContent = message;
+    el('btn-accept-confirm-modal').textContent = confirmLabel;
+    el('confirm-modal').classList.remove('hidden');
+
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+    });
+  }
+
+  function resolveConfirmModal(accepted: boolean): void {
+    el('confirm-modal').classList.add('hidden');
+    if (confirmResolver) {
+      const resolve = confirmResolver;
+      confirmResolver = null;
+      resolve(accepted);
+    }
+  }
 
   const el = <T extends HTMLElement>(id: string): T => {
     const node = document.getElementById(id);
@@ -163,15 +209,20 @@ interface Window {
     setOrClear('--accent', custom.accent);
     setOrClear('--text-secondary', custom.textSecondary);
 
-    const bgBaseInput = el<HTMLInputElement>('color-bg-base');
-    const bgSidebarInput = el<HTMLInputElement>('color-bg-sidebar');
-    const accentInput = el<HTMLInputElement>('color-accent');
-    const textInput = el<HTMLInputElement>('color-text-secondary');
+    const bgBaseVal = (custom.bgBase || defaults.bgBase).toUpperCase();
+    const bgSidebarVal = (custom.bgSidebar || defaults.bgSidebar).toUpperCase();
+    const accentVal = (custom.accent || defaults.accent).toUpperCase();
+    const textVal = (custom.textSecondary || defaults.textSecondary).toUpperCase();
 
-    bgBaseInput.value = custom.bgBase || defaults.bgBase;
-    bgSidebarInput.value = custom.bgSidebar || defaults.bgSidebar;
-    accentInput.value = custom.accent || defaults.accent;
-    textInput.value = custom.textSecondary || defaults.textSecondary;
+    el<HTMLInputElement>('color-bg-base').value = bgBaseVal;
+    el<HTMLInputElement>('color-bg-sidebar').value = bgSidebarVal;
+    el<HTMLInputElement>('color-accent').value = accentVal;
+    el<HTMLInputElement>('color-text-secondary').value = textVal;
+
+    el<HTMLInputElement>('hex-bg-base').value = bgBaseVal;
+    el<HTMLInputElement>('hex-bg-sidebar').value = bgSidebarVal;
+    el<HTMLInputElement>('hex-accent').value = accentVal;
+    el<HTMLInputElement>('hex-text-secondary').value = textVal;
 
     document.querySelectorAll<HTMLButtonElement>('#theme-segmented .seg-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.themeChoice === settings.themeMode);
@@ -192,7 +243,9 @@ interface Window {
 
   async function refreshVaultFileInfo(): Promise<void> {
     const info = await api.vault.getInfo();
-    el('unlock-vault-path').textContent = info.path;
+    const unlockPathInput = el<HTMLInputElement>('unlock-vault-path');
+    unlockPathInput.value = info.path;
+    unlockPathInput.title = info.path;
     el('sidebar-vault-path').textContent = info.path;
     el('sidebar-vault-path').title = info.path;
     el('settings-vault-path').textContent = info.path;
@@ -284,6 +337,38 @@ interface Window {
     }
   }
 
+  async function deleteCategory(categoryId: string): Promise<void> {
+    if (!vaultData) return;
+    const cat = vaultData.categories.find((c) => c.id === categoryId);
+    if (!cat) return;
+
+    const itemCount = vaultData.items.filter((i) => i.categoryId === categoryId).length;
+    const message =
+      itemCount > 0
+        ? `Deseja excluir a categoria "${cat.name}" e todos os ${itemCount} item(ns) dentro dela? Esta ação não pode ser desfeita.`
+        : `Deseja excluir a categoria vazia "${cat.name}"?`;
+
+    const confirmed = await askConfirm('Excluir categoria', message, 'Excluir categoria');
+    if (!confirmed) return;
+
+    vaultData.categories = vaultData.categories.filter((c) => c.id !== categoryId);
+    vaultData.items = vaultData.items.filter((i) => i.categoryId !== categoryId);
+
+    if (selectedCategoryId === categoryId) {
+      selectedCategoryId = 'all';
+      el('section-title').textContent = 'Todos os itens';
+    }
+    selectedItemIds.clear();
+    isSelectMode = false;
+    await persistVault();
+    renderAll();
+    showToast(
+      itemCount > 0
+        ? `Categoria "${cat.name}" e ${itemCount} item(ns) excluídos.`
+        : `Categoria "${cat.name}" excluída.`
+    );
+  }
+
   function createCategoryButton(id: string, name: string, count: number): HTMLButtonElement {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -321,11 +406,30 @@ interface Window {
     return btn;
   }
 
+  function updateBulkBar(): void {
+    const bar = el('bulk-action-bar');
+    const toggleBtn = el('btn-toggle-select-mode');
+    bar.classList.toggle('hidden', !isSelectMode);
+    toggleBtn.textContent = isSelectMode ? 'Concluir' : 'Editar';
+
+    if (isSelectMode) {
+      const count = selectedItemIds.size;
+      el('bulk-selected-count').textContent = `${count} selecionado(s)`;
+      el<HTMLButtonElement>('btn-bulk-delete').disabled = count === 0;
+
+      const delCatBtn = el<HTMLButtonElement>('btn-bulk-delete-category');
+      const canDeleteCategory = selectedCategoryId !== 'all';
+      delCatBtn.classList.toggle('hidden', !canDeleteCategory);
+    }
+  }
+
   function renderItemsList(): void {
     const container = el('items-list');
     container.innerHTML = '';
 
     const items = getFilteredItems();
+    updateBulkBar();
+
     if (items.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
@@ -349,8 +453,18 @@ interface Window {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'item-card';
-      if (item.id === selectedItemId) card.classList.add('selected');
+      if (!isSelectMode && item.id === selectedItemId) card.classList.add('selected');
+      if (isSelectMode && selectedItemIds.has(item.id)) card.classList.add('selected');
       if (item.highlighted) card.classList.add('highlighted');
+
+      if (isSelectMode) {
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.className = 'item-select-check';
+        check.checked = selectedItemIds.has(item.id);
+        check.tabIndex = -1;
+        card.appendChild(check);
+      }
 
       const avatar = document.createElement('div');
       avatar.className = 'item-avatar';
@@ -386,6 +500,15 @@ interface Window {
       }
 
       card.addEventListener('click', () => {
+        if (isSelectMode) {
+          if (selectedItemIds.has(item.id)) {
+            selectedItemIds.delete(item.id);
+          } else {
+            selectedItemIds.add(item.id);
+          }
+          renderItemsList();
+          return;
+        }
         selectedItemId = item.id;
         renderItemsList();
         renderDetailPanel();
@@ -575,11 +698,16 @@ interface Window {
     if (!vaultData) return;
     const item = vaultData.items.find((i) => i.id === itemId);
     if (!item) return;
-    if (!window.confirm(`Deseja excluir "${item.title}" permanentemente?`)) return;
+    const confirmed = await askConfirm(
+      'Excluir item',
+      `Deseja excluir "${item.title}" permanentemente?`
+    );
+    if (!confirmed) return;
 
     vaultData.items = vaultData.items.filter((i) => i.id !== itemId);
     await persistVault();
     renderAll();
+    showToast(`"${item.title}" excluído.`);
   }
 
   function addFieldEditorRow(label = '', value = '', isSecret = false): void {
@@ -673,13 +801,51 @@ interface Window {
 
   function openSettingsModal(): void {
     el('settings-vault-path').textContent = settings.vaultPath;
-    const opacityPct = Math.round((settings.windowOpacity ?? 0.98) * 100);
+    const opacityPct = Math.round((settings.windowOpacity ?? 1) * 100);
     el<HTMLInputElement>('settings-opacity').value = String(opacityPct);
     el('opacity-value-label').textContent = `${opacityPct}%`;
     el<HTMLInputElement>('settings-autolock').value = String(settings.autoLockMinutes);
     el<HTMLInputElement>('settings-clipboard').value = String(settings.clearClipboardSeconds);
     applyThemeAndColors();
     el('settings-modal').classList.remove('hidden');
+  }
+
+  function openChromeImportModal(isFirstRun: boolean): void {
+    pendingChromeImportItems = null;
+    el('chrome-import-error').textContent = '';
+    el('chrome-link-feedback').textContent = '';
+    el('chrome-link-feedback').classList.add('hidden');
+    el('chrome-import-preview').classList.add('hidden');
+    el('btn-confirm-chrome-import').classList.add('hidden');
+    el('btn-select-chrome-csv').classList.remove('hidden');
+    el('btn-skip-chrome-import').textContent = isFirstRun ? 'Agora não' : 'Cancelar';
+    el('chrome-import-modal').classList.remove('hidden');
+  }
+
+  async function closeChromeImportModal(markPrompted: boolean): Promise<void> {
+    pendingChromeImportItems = null;
+    el('chrome-import-modal').classList.add('hidden');
+    if (markPrompted && !settings.chromeImportPrompted) {
+      settings = await api.settings.update({ chromeImportPrompted: true });
+    }
+  }
+
+  function ensureImportedCategory(): VaultCategoryModel {
+    if (!vaultData) {
+      throw new Error('Cofre não carregado.');
+    }
+    const existing = vaultData.categories.find(
+      (c) => c.id === 'cat-imported' || c.name.trim().toLowerCase() === 'importados'
+    );
+    if (existing) return existing;
+
+    const created: VaultCategoryModel = {
+      id: 'cat-imported',
+      name: 'Importados',
+      icon: 'folder'
+    };
+    vaultData.categories.push(created);
+    return created;
   }
 
   function bindEvents(): void {
@@ -703,10 +869,24 @@ interface Window {
       el('btn-toggle-master-eye').innerHTML = show ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
     });
 
+    el<HTMLInputElement>('unlock-vault-path').addEventListener('change', async () => {
+      const input = el<HTMLInputElement>('unlock-vault-path');
+      const typedPath = input.value.trim();
+      if (!typedPath) {
+        input.value = settings.vaultPath;
+        return;
+      }
+      if (typedPath !== settings.vaultPath) {
+        settings = await api.settings.update({ vaultPath: typedPath });
+        await refreshVaultFileInfo();
+      }
+    });
+
     el('btn-choose-vault').addEventListener('click', async () => {
+      const currentPath = el<HTMLInputElement>('unlock-vault-path').value.trim();
       const updated = isCreateMode
-        ? await api.vault.chooseNewFileLocation()
-        : await api.vault.chooseExistingFile();
+        ? await api.vault.chooseNewFileLocation(currentPath)
+        : await api.vault.chooseExistingFile(currentPath);
       if (updated) {
         settings = await api.settings.get();
         await refreshVaultFileInfo();
@@ -730,17 +910,26 @@ interface Window {
         return;
       }
 
+      const typedPath = el<HTMLInputElement>('unlock-vault-path').value.trim();
+      if (typedPath && typedPath !== settings.vaultPath) {
+        settings = await api.settings.update({ vaultPath: typedPath });
+      }
+
       const submitBtn = el<HTMLButtonElement>('btn-unlock-submit');
       submitBtn.disabled = true;
       try {
         vaultData = isCreateMode
-          ? await api.vault.createVault(password)
+          ? await api.vault.createVault(password, typedPath || undefined)
           : await api.vault.unlockVault(password);
 
         el('unlock-view').classList.add('hidden');
         el('app-shell').classList.remove('hidden');
         renderAll();
         resetIdleTimer();
+
+        if (!settings.chromeImportPrompted && (isCreateMode || vaultData.items.length === 0)) {
+          openChromeImportModal(true);
+        }
       } catch (err) {
         errorEl.textContent = extractUserErrorMessage(err, 'Erro ao abrir o cofre.');
       } finally {
@@ -891,19 +1080,38 @@ interface Window {
       });
     });
 
-    const colorBindings: Array<[string, keyof AppSettingsModel['customColors']]> = [
-      ['color-bg-base', 'bgBase'],
-      ['color-bg-sidebar', 'bgSidebar'],
-      ['color-accent', 'accent'],
-      ['color-text-secondary', 'textSecondary']
+    const colorBindings: Array<[string, string, keyof AppSettingsModel['customColors']]> = [
+      ['color-bg-base', 'hex-bg-base', 'bgBase'],
+      ['color-bg-sidebar', 'hex-bg-sidebar', 'bgSidebar'],
+      ['color-accent', 'hex-accent', 'accent'],
+      ['color-text-secondary', 'hex-text-secondary', 'textSecondary']
     ];
 
-    for (const [inputId, key] of colorBindings) {
-      el<HTMLInputElement>(inputId).addEventListener('input', async (ev) => {
-        const val = (ev.target as HTMLInputElement).value;
+    for (const [pickerId, hexId, key] of colorBindings) {
+      el<HTMLInputElement>(pickerId).addEventListener('input', async (ev) => {
+        const val = (ev.target as HTMLInputElement).value.toUpperCase();
         settings = await api.settings.update({
           customColors: { ...settings.customColors, [key]: val }
         });
+        applyThemeAndColors();
+      });
+
+      const hexInput = el<HTMLInputElement>(hexId);
+      hexInput.addEventListener('input', async (ev) => {
+        let raw = (ev.target as HTMLInputElement).value.trim();
+        if (raw && !raw.startsWith('#')) {
+          raw = `#${raw}`;
+        }
+        if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+          const normalized = raw.toUpperCase();
+          settings = await api.settings.update({
+            customColors: { ...settings.customColors, [key]: normalized }
+          });
+          applyThemeAndColors();
+        }
+      });
+
+      hexInput.addEventListener('blur', () => {
         applyThemeAndColors();
       });
     }
@@ -919,9 +1127,10 @@ interface Window {
         if (moved) {
           settings = await api.settings.get();
           await refreshVaultFileInfo();
+          showToast('Arquivo do cofre movido com sucesso.');
         }
       } catch (err) {
-        window.alert(extractUserErrorMessage(err, 'Não foi possível mover o arquivo do cofre.'));
+        showToast(extractUserErrorMessage(err, 'Não foi possível mover o arquivo do cofre.'), true);
       }
     });
 
@@ -929,11 +1138,94 @@ interface Window {
       try {
         const exported = await api.vault.exportBackup();
         if (exported) {
-          window.alert(`Backup criptografado salvo em:\n${exported}`);
+          showToast(`Backup salvo em ${exported}`);
         }
       } catch (err) {
-        window.alert(extractUserErrorMessage(err, 'Não foi possível exportar o backup do cofre.'));
+        showToast(extractUserErrorMessage(err, 'Não foi possível exportar o backup do cofre.'), true);
       }
+    });
+
+    el('btn-settings-import-chrome').addEventListener('click', () => {
+      el('settings-modal').classList.add('hidden');
+      openChromeImportModal(false);
+    });
+
+    el('btn-copy-chrome-url').addEventListener('click', async () => {
+      const targetUrl = 'chrome://password-manager/settings';
+      const feedbackEl = el('chrome-link-feedback');
+      try {
+        await api.clipboard.copyText(targetUrl, 0);
+        feedbackEl.classList.remove('hidden');
+        feedbackEl.textContent = 'Link copiado! Cole na barra de endereços do Chrome e pressione Enter.';
+        const copyBtn = el('btn-copy-chrome-url');
+        copyBtn.textContent = 'Copiado!';
+        window.setTimeout(() => {
+          copyBtn.textContent = 'Copiar link';
+        }, 2000);
+      } catch {
+        feedbackEl.classList.remove('hidden');
+        feedbackEl.textContent = 'Não foi possível copiar automaticamente. Selecione e copie o endereço acima.';
+      }
+    });
+
+    el('btn-select-chrome-csv').addEventListener('click', async () => {
+      const errorEl = el('chrome-import-error');
+      errorEl.textContent = '';
+      try {
+        const result = await api.vault.importChromeCsv();
+        if (!result) return;
+
+        pendingChromeImportItems = result.items;
+        el('chrome-import-summary').textContent = `${result.items.length} senha(s) pronta(s) para importar de "${result.fileName}".`;
+        el('chrome-import-sub').textContent =
+          result.skippedCount > 0
+            ? `${result.skippedCount} linha(s) sem usuário/senha foram ignoradas. Os itens serão salvos na categoria Importados.`
+            : 'Os itens serão salvos na categoria Importados.';
+        el('chrome-import-preview').classList.remove('hidden');
+
+        const confirmBtn = el<HTMLButtonElement>('btn-confirm-chrome-import');
+        confirmBtn.textContent = `Importar ${result.items.length} senha(s)`;
+        confirmBtn.classList.remove('hidden');
+      } catch (err) {
+        pendingChromeImportItems = null;
+        el('chrome-import-preview').classList.add('hidden');
+        el('btn-confirm-chrome-import').classList.add('hidden');
+        errorEl.textContent = extractUserErrorMessage(err, 'Não foi possível ler o arquivo CSV.');
+      }
+    });
+
+    el('btn-confirm-chrome-import').addEventListener('click', async () => {
+      if (!vaultData || !pendingChromeImportItems || pendingChromeImportItems.length === 0) return;
+
+      const confirmBtn = el<HTMLButtonElement>('btn-confirm-chrome-import');
+      confirmBtn.disabled = true;
+      try {
+        const importedCat = ensureImportedCategory();
+        const itemsToImport = pendingChromeImportItems.map((item) => ({
+          ...item,
+          categoryId: importedCat.id
+        }));
+
+        vaultData.items.push(...itemsToImport);
+        await persistVault();
+
+        selectedCategoryId = importedCat.id;
+        selectedItemId = itemsToImport[0]?.id || null;
+        renderAll();
+        await closeChromeImportModal(true);
+        showToast(`${itemsToImport.length} senha(s) importada(s) para "${importedCat.name}".`);
+      } catch (err) {
+        el('chrome-import-error').textContent = extractUserErrorMessage(err, 'Erro ao salvar itens importados.');
+      } finally {
+        confirmBtn.disabled = false;
+      }
+    });
+
+    el('btn-close-chrome-import-modal').addEventListener('click', () => {
+      void closeChromeImportModal(true);
+    });
+    el('btn-skip-chrome-import').addEventListener('click', () => {
+      void closeChromeImportModal(true);
     });
 
     el<HTMLInputElement>('settings-opacity').addEventListener('input', (ev) => {
@@ -960,15 +1252,72 @@ interface Window {
 
     el('btn-lock-vault').addEventListener('click', () => void lockCurrentVault());
 
+    el('btn-toggle-select-mode').addEventListener('click', () => {
+      isSelectMode = !isSelectMode;
+      selectedItemIds.clear();
+      renderItemsList();
+    });
+
+    el('btn-bulk-cancel').addEventListener('click', () => {
+      isSelectMode = false;
+      selectedItemIds.clear();
+      renderItemsList();
+    });
+
+    el('btn-bulk-select-all').addEventListener('click', () => {
+      for (const item of getFilteredItems()) {
+        selectedItemIds.add(item.id);
+      }
+      renderItemsList();
+    });
+
+    el('btn-bulk-clear').addEventListener('click', () => {
+      selectedItemIds.clear();
+      renderItemsList();
+    });
+
+    el('btn-bulk-delete-category').addEventListener('click', () => {
+      if (selectedCategoryId !== 'all') {
+        void deleteCategory(selectedCategoryId);
+      }
+    });
+
+    el('btn-bulk-delete').addEventListener('click', async () => {
+      if (!vaultData || selectedItemIds.size === 0) return;
+      const count = selectedItemIds.size;
+      const confirmed = await askConfirm(
+        'Excluir itens selecionados',
+        `Deseja excluir permanentemente ${count} item(ns) selecionado(s)? Esta ação não pode ser desfeita.`
+      );
+      if (!confirmed) return;
+
+      vaultData.items = vaultData.items.filter((item) => !selectedItemIds.has(item.id));
+      selectedItemIds.clear();
+      isSelectMode = false;
+      await persistVault();
+      renderAll();
+      showToast(`${count} item(ns) excluído(s).`);
+    });
+
+    el('btn-close-confirm-modal').addEventListener('click', () => resolveConfirmModal(false));
+    el('btn-cancel-confirm-modal').addEventListener('click', () => resolveConfirmModal(false));
+    el('btn-accept-confirm-modal').addEventListener('click', () => resolveConfirmModal(true));
+
     window.addEventListener('keydown', (ev) => {
       resetIdleTimer();
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
         ev.preventDefault();
-        if (vaultData) el<HTMLInputElement>('search-input').focus();
+        if (vaultData) {
+          const searchInput = el<HTMLInputElement>('search-input');
+          searchInput.focus();
+          searchInput.select();
+        }
       } else if (ev.key === 'Escape') {
+        resolveConfirmModal(false);
         closeItemModal();
         el('category-modal').classList.add('hidden');
         el('settings-modal').classList.add('hidden');
+        void closeChromeImportModal(true);
       }
     });
 
