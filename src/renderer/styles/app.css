@@ -141,13 +141,13 @@ button:disabled {
 
 .unlock-card {
   width: 100%;
-  max-width: 430px;
+  max-width: 500px;
   background: var(--bg-surface);
   border-radius: var(--radius-md);
-  padding: 32px;
+  padding: 34px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 22px;
 }
 
 .brand-center {
@@ -259,6 +259,7 @@ button:disabled {
 .input-wrapper {
   height: 40px;
   background: var(--bg-input);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   padding: 0 12px;
   display: flex;
@@ -267,7 +268,7 @@ button:disabled {
 }
 
 .input-wrapper:focus-within {
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--accent);
 }
 
 .text-input {
@@ -1323,7 +1324,8 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 10px;
+  margin-bottom: 14px;
 }
 
 .strength-bars {

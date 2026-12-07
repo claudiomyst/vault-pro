@@ -48,13 +48,20 @@
         </div>
       </div>
 
-      <form id="unlock-form" class="form-group">
+      <form id="unlock-form" class="form-group" style="margin-top: 20px;">
         <label class="form-label" for="master-password-input">Senha Mestre</label>
         <div class="input-wrapper">
           <input type="password" id="master-password-input" class="text-input mono" placeholder="Digite sua senha mestre" autocomplete="off" required />
           <button type="button" class="icon-action" id="btn-toggle-master-eye" title="Mostrar ou ocultar senha">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
+        </div>
+
+        <div id="confirm-password-group" class="form-group hidden" style="margin-top: 10px;">
+          <label class="form-label" for="confirm-password-input">Confirmar Senha Mestre</label>
+          <div class="input-wrapper">
+            <input type="password" id="confirm-password-input" class="text-input mono" placeholder="Repita a senha mestre" autocomplete="off" />
+          </div>
         </div>
 
         <div id="password-strength-meter" class="strength-meter hidden" aria-live="polite">
@@ -67,13 +74,6 @@
           <div class="strength-info">
             <span class="strength-label" id="password-strength-label">Digite uma senha</span>
             <span class="strength-hint" id="password-strength-hint">Use 12+ caracteres, letras, números e símbolos</span>
-          </div>
-        </div>
-
-        <div id="confirm-password-group" class="form-group hidden" style="margin-top: 8px;">
-          <label class="form-label" for="confirm-password-input">Confirmar Senha Mestre</label>
-          <div class="input-wrapper">
-            <input type="password" id="confirm-password-input" class="text-input mono" placeholder="Repita a senha mestre" autocomplete="off" />
           </div>
         </div>
 
